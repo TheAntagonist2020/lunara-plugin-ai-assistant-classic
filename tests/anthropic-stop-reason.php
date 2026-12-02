@@ -9,7 +9,9 @@
  *
  * It also checks the request itself: the saved model id goes out unchanged,
  * the body carries no new parameter, and a model that refuses the output
- * ceiling is asked once more with the ceiling the plugin sent before.
+ * ceiling is asked once more with the ceiling the plugin sent before. The
+ * wait for a reply grows with the ceiling, a reply that never arrives in time
+ * reads as a sentence, and a complete reply with no text is an error too.
  *
  * Run: php tests/anthropic-stop-reason.php
  */
@@ -164,6 +166,7 @@ function wp_remote_post( $url, $args = array() ) {
 	$GLOBALS['lunara_test_requests'][] = array(
 		'url'     => $url,
 		'headers' => isset( $args['headers'] ) ? $args['headers'] : array(),
+		'timeout' => isset( $args['timeout'] ) ? $args['timeout'] : null,
 		'body'    => json_decode( isset( $args['body'] ) ? (string) $args['body'] : '', true ),
 	);
 
@@ -249,6 +252,15 @@ function lunara_test_message( $stop_reason, array $texts ) {
 	return $message;
 }
 
+/**
+ * Queue one transport failure, as wp_remote_post() reports it.
+ *
+ * @param string $message Transport message.
+ */
+function lunara_test_queue_transport_error( $message ) {
+	$GLOBALS['lunara_test_responses'][] = new WP_Error( 'http_request_failed', $message );
+}
+
 function lunara_test_reset() {
 	$GLOBALS['lunara_test_requests']  = array();
 	$GLOBALS['lunara_test_responses'] = array();
@@ -306,7 +318,7 @@ $result = lunara_test_generate();
 lunara_test_check( is_array( $result ) && isset( $result['text'] ) && "First title.\nSecond title." === $result['text'], 'A complete reply must come back as the joined text blocks.' );
 lunara_test_check( 1 === count( $GLOBALS['lunara_test_requests'] ), 'A complete reply must take exactly one request.' );
 
-$request = isset( $GLOBALS['lunara_test_requests'][0] ) ? $GLOBALS['lunara_test_requests'][0] : array( 'url' => '', 'headers' => array(), 'body' => array() );
+$request = isset( $GLOBALS['lunara_test_requests'][0] ) ? $GLOBALS['lunara_test_requests'][0] : array( 'url' => '', 'headers' => array(), 'timeout' => null, 'body' => array() );
 $body    = is_array( $request['body'] ) ? $request['body'] : array();
 $sent    = array_keys( $body );
 sort( $sent );
@@ -323,6 +335,17 @@ lunara_test_check(
 		&& Lunara_AI_Assistant_Classic::ANTHROPIC_MAX_TOKENS === $body['max_tokens']
 		&& $body['max_tokens'] > Lunara_AI_Assistant_Classic::ANTHROPIC_FALLBACK_MAX_TOKENS,
 	'The first request must ask for the higher output ceiling.'
+);
+
+// The plugin waited 60 seconds while the ceiling was the earlier, lower one.
+// A higher ceiling with the same wait would time out before it could fill.
+// The wait per token must not shrink.
+$lunara_test_earlier_timeout = 60;
+lunara_test_check(
+	is_int( $request['timeout'] )
+		&& isset( $body['max_tokens'] )
+		&& $request['timeout'] * Lunara_AI_Assistant_Classic::ANTHROPIC_FALLBACK_MAX_TOKENS >= $lunara_test_earlier_timeout * $body['max_tokens'],
+	'The request must wait long enough for the higher ceiling: at least as many seconds per token as before. Timeout sent: ' . var_export( $request['timeout'], true )
 );
 
 // 2. A reply cut off at the output ceiling is an error. The partial text is not passed on.
@@ -410,7 +433,7 @@ if ( 2 === count( $requests ) ) {
 	$first  = $requests[0]['body'];
 	$second = $requests[1]['body'];
 	unset( $first['max_tokens'], $second['max_tokens'] );
-	lunara_test_check( $first === $second && $requests[0]['headers'] === $requests[1]['headers'], 'The second request must differ from the first only in max_tokens.' );
+	lunara_test_check( $first === $second && $requests[0]['headers'] === $requests[1]['headers'] && $requests[0]['timeout'] === $requests[1]['timeout'], 'The second request must differ from the first only in max_tokens.' );
 }
 
 // 8. If the lower ceiling is refused too, the provider's message surfaces. There is no loop.
@@ -474,12 +497,71 @@ $result = lunara_test_generate();
 
 lunara_test_check( is_wp_error( $result ) && 'lunara_anthropic_request_failed' === $result->get_error_code(), 'A transport failure must surface as a request failure.' );
 
+lunara_test_reset();
+lunara_test_queue_transport_error( 'cURL error 6: Could not resolve host: api.anthropic.com' );
+$result = lunara_test_generate();
+
+lunara_test_check( is_wp_error( $result ) && 'lunara_anthropic_request_failed' === $result->get_error_code(), 'A transport failure that is not a timeout must stay a request failure.' );
+lunara_test_check( is_wp_error( $result ) && false !== strpos( $result->get_error_message(), 'Could not resolve host' ), 'A transport failure that is not a timeout must keep its own message.' );
+
 // 11. A body with no stop_reason keeps the earlier behaviour: the text is returned.
 lunara_test_reset();
 lunara_test_queue( 200, lunara_test_message( null, array( 'A reply with no stop reason.' ) ) );
 $result = lunara_test_generate();
 
 lunara_test_check( is_array( $result ) && isset( $result['text'] ) && 'A reply with no stop reason.' === $result['text'], 'A reply with no stop_reason must still be returned.' );
+
+// 12. A reply that does not arrive in time reads as a sentence, not as a transport code.
+$lunara_test_timeouts = array(
+	'cURL error 28: Operation timed out after 240001 milliseconds with 0 bytes received',
+	'cURL error 28: Connection timeout after 10001 ms',
+	'fsocket timed out',
+);
+foreach ( $lunara_test_timeouts as $transport_message ) {
+	lunara_test_reset();
+	lunara_test_queue_transport_error( $transport_message );
+	lunara_test_queue( 200, lunara_test_message( 'end_turn', array( 'This reply must never be read.' ) ) );
+	$result = lunara_test_generate();
+	$data   = is_wp_error( $result ) ? $result->get_error_data() : array();
+
+	lunara_test_check( is_wp_error( $result ) && 'lunara_anthropic_timeout' === $result->get_error_code(), "A timeout ({$transport_message}) must use the timeout error code." );
+	lunara_test_check( is_wp_error( $result ) && '' !== trim( $result->get_error_message() ) && false === stripos( $result->get_error_message(), 'cURL' ) && false === stripos( $result->get_error_message(), 'fsocket' ), "A timeout ({$transport_message}) must not show the transport text to the editor." );
+	lunara_test_check( is_wp_error( $result ) && false !== strpos( $result->get_error_message(), (string) Lunara_AI_Assistant_Classic::ANTHROPIC_TIMEOUT ), "A timeout ({$transport_message}) must say how long the plugin waited." );
+	lunara_test_check( isset( $data['status'] ) && $data['status'] >= 400, "A timeout ({$transport_message}) must carry an HTTP error status." );
+	lunara_test_check( 1 === count( $GLOBALS['lunara_test_requests'] ), "A timeout ({$transport_message}) must not be retried by itself." );
+}
+
+lunara_test_reset();
+lunara_test_queue_transport_error( $lunara_test_timeouts[0] );
+$result = lunara_test_suggest();
+
+lunara_test_check( is_wp_error( $result ) && 'lunara_anthropic_timeout' === $result->get_error_code(), 'A Control Desk request that timed out must be an error.' );
+lunara_test_check( empty( $GLOBALS['lunara_test_meta'][41][ $lunara_test_snapshots ] ), 'A Control Desk request that timed out must not be stored as a snapshot.' );
+
+// 13. A complete reply with no text in it is an error. Nothing is shown or stored in its place.
+$lunara_test_empty_replies = array(
+	'only a thinking block' => lunara_test_message( 'end_turn', array() ),
+	'blank text blocks'     => lunara_test_message( 'end_turn', array( '', "  \n " ) ),
+	'no content at all'     => array_merge( lunara_test_message( 'end_turn', array() ), array( 'content' => array() ) ),
+);
+foreach ( $lunara_test_empty_replies as $label => $empty_reply ) {
+	lunara_test_reset();
+	lunara_test_queue( 200, $empty_reply );
+	$result = lunara_test_generate();
+	$data   = is_wp_error( $result ) ? $result->get_error_data() : array();
+
+	lunara_test_check( is_wp_error( $result ) && 'lunara_anthropic_empty' === $result->get_error_code(), "A reply with {$label} must use the empty error code." );
+	lunara_test_check( is_wp_error( $result ) && '' !== trim( $result->get_error_message() ), "A reply with {$label} must say something an editor can read." );
+	lunara_test_check( isset( $data['status'] ) && $data['status'] >= 400, "A reply with {$label} must carry an HTTP error status." );
+	lunara_test_check( 1 === count( $GLOBALS['lunara_test_requests'] ), "A reply with {$label} must not be retried by itself." );
+
+	lunara_test_reset();
+	lunara_test_queue( 200, $empty_reply );
+	$result = lunara_test_suggest();
+
+	lunara_test_check( is_wp_error( $result ), "A Control Desk reply with {$label} must be an error." );
+	lunara_test_check( empty( $GLOBALS['lunara_test_meta'][41][ $lunara_test_snapshots ] ), "A Control Desk reply with {$label} must not be stored as a snapshot." );
+}
 
 if ( $lunara_test_failures ) {
 	fwrite( STDERR, "Anthropic stop reason test failed:\n- " . implode( "\n- ", $lunara_test_failures ) . "\n" );

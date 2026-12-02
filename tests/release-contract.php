@@ -6,9 +6,10 @@
 
 $root = dirname( __DIR__ );
 $plugin = file_get_contents( $root . DIRECTORY_SEPARATOR . 'lunara-ai-assistant-classic.php' );
+$readme = file_get_contents( $root . DIRECTORY_SEPARATOR . 'readme.txt' );
 $failures = array();
 
-if ( false === $plugin ) {
+if ( false === $plugin || false === $readme ) {
 	fwrite( STDERR, "Could not read release files.\n" );
 	exit( 1 );
 }
@@ -34,6 +35,14 @@ if ( ! preg_match( '/^[ \t\/*#@]*Version:\s*(\S+)\s*$/m', $plugin, $header_versi
 	$failures[] = 'plugin header or runtime version is missing';
 } elseif ( $header_version[1] !== $runtime_version[1] ) {
 	$failures[] = 'plugin header version ' . $header_version[1] . ' does not match runtime version ' . $runtime_version[1];
+}
+
+// readme.txt repeats the version as its Stable tag, and it once fell two
+// releases behind. It must agree with the header. The number is not pinned.
+if ( ! preg_match( '/^Stable tag:\s*(\S+)\s*$/mi', $readme, $stable_tag ) ) {
+	$failures[] = 'readme.txt has no Stable tag';
+} elseif ( isset( $header_version[1] ) && $stable_tag[1] !== $header_version[1] ) {
+	$failures[] = 'readme.txt Stable tag ' . $stable_tag[1] . ' does not match plugin header version ' . $header_version[1];
 }
 
 if ( $failures ) {

@@ -25,17 +25,20 @@ Existing saved prompts and provider settings are unchanged.
 
 ## Version
 
-The version lives in one file: the plugin header and
-`LUNARA_AI_ASSISTANT_CLASSIC_VERSION` in `lunara-ai-assistant-classic.php`.
-The release contract checks that the two agree; no test pins the number.
+The version is set in `lunara-ai-assistant-classic.php`: the plugin header and
+`LUNARA_AI_ASSISTANT_CLASSIC_VERSION`. `readme.txt` repeats it as its
+`Stable tag`, so a release changes that line too. The release contract checks
+that all three agree; no test pins the number.
 
 ### 0.6.3 Anthropic early stops
 
 - An Anthropic reply that stops early is an error, not a result. `stop_reason` `max_tokens` and `model_context_window_exceeded` return the error code `lunara_anthropic_truncated`. `refusal` returns `lunara_anthropic_refusal`. The partial text is discarded, so the meta box does not show it and Control Desk does not store it as a suggestion snapshot.
 - The Anthropic output ceiling for one reply is 16000 tokens (it was 4096). The model's thinking counts against the ceiling, so the old value could cut a long package short. If the saved model refuses the higher ceiling, the request is sent once more with 4096.
+- The wait for one Anthropic reply is 240 seconds (it was 60). It grows with the ceiling, so a reply that fills the ceiling needs no more speed from the model than before. A reply that does not arrive in time returns `lunara_anthropic_timeout` with a plain sentence, not the transport text. Other transport failures still return `lunara_anthropic_request_failed`. Not measured: the output speed of the saved model, and any request limit the host puts in front of PHP.
+- A complete Anthropic reply with no text in it returns `lunara_anthropic_empty`. The meta box no longer shows, and Control Desk no longer stores, the words "No text returned." in its place.
 - The saved model id, system prompt and provider settings are not changed. The request body still carries only `model`, `max_tokens`, `system` and `messages`. OpenAI and Gemini requests are not changed.
 - `tests/anthropic-stop-reason.php` stubs the HTTP layer and checks the replies, the stored snapshots and the request.
-- The plugin header and `readme.txt` state `Tested up to`. `readme.txt` has its `Stable tag` and changelog current again.
+- The plugin header and `readme.txt` state `Tested up to`. `readme.txt` has its `Stable tag` and changelog current again, and `tests/release-contract.php` now fails when the `Stable tag` and the header version differ.
 
 ### 0.6.2 Always LUNARA FILM
 

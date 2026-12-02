@@ -41,6 +41,13 @@ final class Lunara_AI_Assistant_Classic {
 	const ANTHROPIC_FALLBACK_MAX_TOKENS = 4096;
 
 	/**
+	 * Seconds to wait for one Anthropic reply. It was 60 while the ceiling
+	 * was 4096. The wait grows with the ceiling, so a reply that fills the
+	 * new ceiling needs no more speed from the model than before.
+	 */
+	const ANTHROPIC_TIMEOUT = 240;
+
+	/**
 	 * Boot plugin hooks.
 	 */
 	public static function init() {
@@ -1012,7 +1019,8 @@ final class Lunara_AI_Assistant_Classic {
 	 * Request Anthropic Messages API text.
 	 *
 	 * A reply that stopped early is an error, never a result. The caller
-	 * would otherwise show or store half an answer as if it were whole.
+	 * would otherwise show or store half an answer as if it were whole. A
+	 * complete reply with no text in it is an error for the same reason.
 	 *
 	 * @param string $model Model.
 	 * @param string $api_key API key.
@@ -1046,7 +1054,16 @@ final class Lunara_AI_Assistant_Classic {
 			return $stopped_early;
 		}
 
-		return self::extract_anthropic_text( $json );
+		$text = self::extract_anthropic_text( $json );
+		if ( '' === $text ) {
+			return new WP_Error(
+				'lunara_anthropic_empty',
+				__( 'Anthropic sent a reply with no text in it, so there is nothing to use. Try again.', 'lunara-ai-assistant-classic' ),
+				array( 'status' => 500 )
+			);
+		}
+
+		return $text;
 	}
 
 	/**
@@ -1063,7 +1080,7 @@ final class Lunara_AI_Assistant_Classic {
 		$response = wp_remote_post(
 			'https://api.anthropic.com/v1/messages',
 			array(
-				'timeout' => 60,
+				'timeout' => self::ANTHROPIC_TIMEOUT,
 				'headers' => array(
 					'x-api-key'         => $api_key,
 					'anthropic-version' => '2023-06-01',
@@ -1086,6 +1103,18 @@ final class Lunara_AI_Assistant_Classic {
 		);
 
 		if ( is_wp_error( $response ) ) {
+			if ( self::transport_timed_out( $response ) ) {
+				return new WP_Error(
+					'lunara_anthropic_timeout',
+					sprintf(
+						/* translators: %d: number of seconds */
+						__( 'Anthropic did not finish the reply within %d seconds, so there is no reply to use. Ask for less in one request, or try again in a minute.', 'lunara-ai-assistant-classic' ),
+						self::ANTHROPIC_TIMEOUT
+					),
+					array( 'status' => 500 )
+				);
+			}
+
 			return new WP_Error( 'lunara_anthropic_request_failed', $response->get_error_message(), array( 'status' => 500 ) );
 		}
 
@@ -1095,6 +1124,22 @@ final class Lunara_AI_Assistant_Classic {
 			'status' => (int) wp_remote_retrieve_response_code( $response ),
 			'json'   => is_array( $json ) ? $json : array(),
 		);
+	}
+
+	/**
+	 * Whether a transport error is a timeout.
+	 *
+	 * WordPress reports every transport failure with one error code. Only the
+	 * message tells a timeout apart. cURL numbers it 28; the other transports
+	 * say "timed out".
+	 *
+	 * @param WP_Error $error Error from wp_remote_post().
+	 * @return bool
+	 */
+	private static function transport_timed_out( $error ) {
+		$message = (string) $error->get_error_message();
+
+		return false !== stripos( $message, 'cURL error 28' ) || false !== stripos( $message, 'timed out' );
 	}
 
 	/**
@@ -1463,7 +1508,7 @@ final class Lunara_AI_Assistant_Classic {
 	 * Extract text from Anthropic response.
 	 *
 	 * @param array $json Decoded JSON.
-	 * @return string
+	 * @return string The joined text blocks, or an empty string when the reply has no text.
 	 */
 	private static function extract_anthropic_text( $json ) {
 		$chunks = array();
@@ -1476,7 +1521,7 @@ final class Lunara_AI_Assistant_Classic {
 			}
 		}
 
-		return $chunks ? trim( implode( "\n", $chunks ) ) : __( 'No text returned.', 'lunara-ai-assistant-classic' );
+		return trim( implode( "\n", $chunks ) );
 	}
 
 	/**

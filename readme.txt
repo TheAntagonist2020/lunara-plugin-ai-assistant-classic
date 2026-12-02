@@ -36,6 +36,8 @@ Do not activate this alongside another plugin that uses the same editor surface 
 = 0.6.3 =
 * An Anthropic (Claude) reply that stops early is now reported as an error. A reply cut off at the output limit, or a request the provider declined, used to be shown as if it were complete. Control Desk no longer stores such a reply as a suggestion.
 * Raised the Anthropic output limit for one reply from 4096 to 16000 tokens, so a long package is less likely to be cut off. If the saved model does not accept the higher limit, the request is sent once more with the earlier limit.
+* The plugin now waits up to 240 seconds for an Anthropic reply (it was 60), so a long reply has time to finish. A reply that does not arrive in time is reported in a plain sentence.
+* An Anthropic reply with no text in it is now reported as an error. It used to be shown, and stored by Control Desk, as "No text returned."
 * The saved model, system prompt and provider settings are unchanged. OpenAI and Gemini requests are unchanged.
 * Added `Tested up to` to the plugin header and to this file. `Stable tag` and this changelog are current again.
 
