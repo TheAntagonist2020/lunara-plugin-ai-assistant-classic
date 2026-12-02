@@ -2,9 +2,10 @@
 /**
  * Plugin Name:       LUNARA FILM AI Assistant Classic
  * Description:       Private LUNARA FILM editorial assistant for the Classic Editor, including Journal and Review post types.
- * Version:           0.6.2
+ * Version:           0.6.3
  * Author:            LUNARA FILM
  * Requires at least: 6.3
+ * Tested up to:      7.1
  * Requires PHP:      7.4
  * Text Domain:       lunara-ai-assistant-classic
  *
@@ -13,7 +14,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'LUNARA_AI_ASSISTANT_CLASSIC_VERSION', '0.6.2' );
+define( 'LUNARA_AI_ASSISTANT_CLASSIC_VERSION', '0.6.3' );
 define( 'LUNARA_AI_ASSISTANT_CLASSIC_FILE', __FILE__ );
 define( 'LUNARA_AI_ASSISTANT_CLASSIC_PATH', plugin_dir_path( __FILE__ ) );
 define( 'LUNARA_AI_ASSISTANT_CLASSIC_URL', plugin_dir_url( __FILE__ ) );
@@ -26,6 +27,18 @@ final class Lunara_AI_Assistant_Classic {
 	const REST_NAMESPACE   = 'lunara-ai-classic/v1';
 	const SUGGESTION_META  = '_lunara_ai_suggestion_snapshots';
 	const SUGGESTION_LIMIT = 5;
+
+	/**
+	 * Output ceiling for one Anthropic reply, in tokens. The model's thinking
+	 * counts against it, so the earlier 4096 could cut a long package short.
+	 */
+	const ANTHROPIC_MAX_TOKENS = 16000;
+
+	/**
+	 * The ceiling this plugin sent before 0.6.3. It is sent once more when a
+	 * saved model refuses the higher ceiling, so that site keeps working.
+	 */
+	const ANTHROPIC_FALLBACK_MAX_TOKENS = 4096;
 
 	/**
 	 * Boot plugin hooks.
@@ -998,6 +1011,9 @@ final class Lunara_AI_Assistant_Classic {
 	/**
 	 * Request Anthropic Messages API text.
 	 *
+	 * A reply that stopped early is an error, never a result. The caller
+	 * would otherwise show or store half an answer as if it were whole.
+	 *
 	 * @param string $model Model.
 	 * @param string $api_key API key.
 	 * @param string $system_prompt System prompt.
@@ -1005,6 +1021,45 @@ final class Lunara_AI_Assistant_Classic {
 	 * @return string|WP_Error
 	 */
 	private static function request_anthropic_text( $model, $api_key, $system_prompt, $user_prompt ) {
+		$reply = self::post_anthropic_message( $model, $api_key, $system_prompt, $user_prompt, self::ANTHROPIC_MAX_TOKENS );
+
+		// An older saved model can allow fewer output tokens than the ceiling
+		// above. Ask once more with the ceiling this plugin always sent before.
+		if ( ! is_wp_error( $reply ) && self::anthropic_refused_max_tokens( $reply ) ) {
+			$reply = self::post_anthropic_message( $model, $api_key, $system_prompt, $user_prompt, self::ANTHROPIC_FALLBACK_MAX_TOKENS );
+		}
+
+		if ( is_wp_error( $reply ) ) {
+			return $reply;
+		}
+
+		$status = $reply['status'];
+		$json   = $reply['json'];
+
+		if ( 200 > $status || 300 <= $status ) {
+			$message = isset( $json['error']['message'] ) && is_string( $json['error']['message'] ) ? $json['error']['message'] : __( 'Anthropic request failed.', 'lunara-ai-assistant-classic' );
+			return new WP_Error( 'lunara_anthropic_error', sanitize_text_field( $message ), array( 'status' => $status ) );
+		}
+
+		$stopped_early = self::anthropic_stop_error( $json );
+		if ( is_wp_error( $stopped_early ) ) {
+			return $stopped_early;
+		}
+
+		return self::extract_anthropic_text( $json );
+	}
+
+	/**
+	 * Send one Anthropic Messages API request.
+	 *
+	 * @param string $model Model.
+	 * @param string $api_key API key.
+	 * @param string $system_prompt System prompt.
+	 * @param string $user_prompt User prompt.
+	 * @param int    $max_tokens Output ceiling in tokens.
+	 * @return array|WP_Error Array with the HTTP status and the decoded body.
+	 */
+	private static function post_anthropic_message( $model, $api_key, $system_prompt, $user_prompt, $max_tokens ) {
 		$response = wp_remote_post(
 			'https://api.anthropic.com/v1/messages',
 			array(
@@ -1017,7 +1072,7 @@ final class Lunara_AI_Assistant_Classic {
 				'body'    => wp_json_encode(
 					array(
 						'model'      => $model,
-						'max_tokens' => 4096,
+						'max_tokens' => (int) $max_tokens,
 						'system'     => $system_prompt,
 						'messages'   => array(
 							array(
@@ -1034,15 +1089,65 @@ final class Lunara_AI_Assistant_Classic {
 			return new WP_Error( 'lunara_anthropic_request_failed', $response->get_error_message(), array( 'status' => 500 ) );
 		}
 
-		$status = wp_remote_retrieve_response_code( $response );
-		$json   = json_decode( wp_remote_retrieve_body( $response ), true );
+		$json = json_decode( wp_remote_retrieve_body( $response ), true );
 
-		if ( 200 > $status || 300 <= $status ) {
-			$message = isset( $json['error']['message'] ) ? $json['error']['message'] : __( 'Anthropic request failed.', 'lunara-ai-assistant-classic' );
-			return new WP_Error( 'lunara_anthropic_error', sanitize_text_field( $message ), array( 'status' => $status ) );
+		return array(
+			'status' => (int) wp_remote_retrieve_response_code( $response ),
+			'json'   => is_array( $json ) ? $json : array(),
+		);
+	}
+
+	/**
+	 * Whether Anthropic refused the request because of the output ceiling.
+	 *
+	 * @param array $reply Status and decoded body from post_anthropic_message().
+	 * @return bool
+	 */
+	private static function anthropic_refused_max_tokens( $reply ) {
+		if ( 400 !== $reply['status'] ) {
+			return false;
 		}
 
-		return self::extract_anthropic_text( is_array( $json ) ? $json : array() );
+		$message = isset( $reply['json']['error']['message'] ) && is_string( $reply['json']['error']['message'] ) ? $reply['json']['error']['message'] : '';
+
+		return false !== strpos( $message, 'max_tokens' );
+	}
+
+	/**
+	 * Turn an early stop into an error.
+	 *
+	 * Anthropic answers HTTP 200 for these. Only stop_reason says the reply is
+	 * incomplete or declined.
+	 *
+	 * @param array $json Decoded JSON.
+	 * @return WP_Error|null Null when the reply is complete.
+	 */
+	private static function anthropic_stop_error( $json ) {
+		$stop_reason = isset( $json['stop_reason'] ) && is_string( $json['stop_reason'] ) ? $json['stop_reason'] : '';
+
+		if ( 'max_tokens' === $stop_reason || 'model_context_window_exceeded' === $stop_reason ) {
+			return new WP_Error(
+				'lunara_anthropic_truncated',
+				__( 'Anthropic ran out of room before the reply was complete. The partial reply was discarded. Ask for less in one request, or shorten the draft, then try again.', 'lunara-ai-assistant-classic' ),
+				array(
+					'status'      => 500,
+					'stop_reason' => $stop_reason,
+				)
+			);
+		}
+
+		if ( 'refusal' === $stop_reason ) {
+			return new WP_Error(
+				'lunara_anthropic_refusal',
+				__( 'Anthropic declined this request, so there is no reply to use. Change the request, or choose another provider under Settings > LUNARA FILM AI Classic.', 'lunara-ai-assistant-classic' ),
+				array(
+					'status'      => 422,
+					'stop_reason' => $stop_reason,
+				)
+			);
+		}
+
+		return null;
 	}
 
 	/**

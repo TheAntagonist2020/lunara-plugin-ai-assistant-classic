@@ -29,6 +29,14 @@ The version lives in one file: the plugin header and
 `LUNARA_AI_ASSISTANT_CLASSIC_VERSION` in `lunara-ai-assistant-classic.php`.
 The release contract checks that the two agree; no test pins the number.
 
+### 0.6.3 Anthropic early stops
+
+- An Anthropic reply that stops early is an error, not a result. `stop_reason` `max_tokens` and `model_context_window_exceeded` return the error code `lunara_anthropic_truncated`. `refusal` returns `lunara_anthropic_refusal`. The partial text is discarded, so the meta box does not show it and Control Desk does not store it as a suggestion snapshot.
+- The Anthropic output ceiling for one reply is 16000 tokens (it was 4096). The model's thinking counts against the ceiling, so the old value could cut a long package short. If the saved model refuses the higher ceiling, the request is sent once more with 4096.
+- The saved model id, system prompt and provider settings are not changed. The request body still carries only `model`, `max_tokens`, `system` and `messages`. OpenAI and Gemini requests are not changed.
+- `tests/anthropic-stop-reason.php` stubs the HTTP layer and checks the replies, the stored snapshots and the request.
+- The plugin header and `readme.txt` state `Tested up to`. `readme.txt` has its `Stable tag` and changelog current again.
+
 ### 0.6.2 Always LUNARA FILM
 
 - Every name a person sees says LUNARA FILM: the plugin header, Settings > LUNARA FILM AI Classic (menu and page), the LUNARA FILM AI meta box, the system prompt label, two provider error messages and the default system prompt.
@@ -46,7 +54,7 @@ Do not commit OpenAI, Anthropic, Gemini, Google, WordPress application passwords
 
 ## Verification
 
-- Run PHP lint, `php tests/release-contract.php` and `php tests/brand-name-contract.php` after edits.
+- Run PHP lint, `php tests/release-contract.php`, `php tests/brand-name-contract.php` and `php tests/anthropic-stop-reason.php` after edits.
 - Confirm Settings > LUNARA FILM AI Classic loads.
 - Confirm Classic Editor screens still show the LUNARA FILM AI meta box for configured post types.
 - Confirm public routes do not leak AI settings, prompts, keys, or admin assets.
