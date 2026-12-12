@@ -1,42 +1,497 @@
+/*
+ * LUNARA FILM AI Assistant Classic: the editor meta box.
+ *
+ * Private admin surface. Every rule sits under .lunara-ai-classic-root, so
+ * nothing reaches the rest of wp-admin. No fonts, images or remote assets.
+ *
+ * Geometry: square corners, an 8px rhythm with a 4px half step, a 13px text
+ * floor, 32px controls and a 40px primary action (40px and 44px on touch
+ * widths). The script drives three states and this file styles them from what
+ * the script already sets: the Generate button is disabled while a request
+ * runs, the status line takes .is-error, and the result block is empty until
+ * a result arrives.
+ */
+
+.lunara-ai-classic-root {
+	/* Brand palette. */
+	--laic-navy: #0a1520;
+	--laic-navy-surface: #0f1d2e;
+	--laic-gold: #c9a961;
+	--laic-gold-light: #e0c481;
+	--laic-muted: #a8a8b8;
+
+	/* Neutrals for the light admin ground, with their contrast on #fff. */
+	--laic-text: #0a1520; /* 18.4:1 */
+	--laic-text-soft: #4a5360; /* 7.8:1 */
+	--laic-placeholder: #646b76; /* 5.4:1 */
+	--laic-line: #7d8794; /* 3.6:1, control borders */
+	--laic-hairline: #d5d9de;
+	--laic-surface: #f5f6f8;
+	--laic-error: #b32d2e; /* 6.3:1, and 5.7:1 on its own surface */
+	--laic-error-surface: #fcf0f1;
+
+	--laic-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif;
+
+	/* The postbox padding and top margin the band bleeds through. */
+	--laic-bleed-inline: 12px;
+	--laic-bleed-top: 6px;
+
+	container: lunara-ai-classic / inline-size;
+	color: var(--laic-text);
+	font-family: var(--laic-font);
+	font-size: 13px;
+	line-height: 1.5;
+}
+
+/* The block editor's meta box area pads the box by 24px. */
+.edit-post-meta-boxes-area .lunara-ai-classic-root {
+	--laic-bleed-inline: 24px;
+}
+
+.lunara-ai-classic-root *,
+.lunara-ai-classic-root *::before,
+.lunara-ai-classic-root *::after {
+	box-sizing: border-box;
+	border-radius: 0;
+}
+
+/* Header band. */
+
+.lunara-ai-classic-root .lunara-ai-classic-band {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0 8px;
+	min-height: 32px;
+	margin: calc(-1 * var(--laic-bleed-top)) calc(-1 * var(--laic-bleed-inline)) 16px;
+	padding: 6px var(--laic-bleed-inline);
+	background: var(--laic-navy);
+	color: var(--laic-muted);
+	font-size: 13px;
+	font-weight: 600;
+	letter-spacing: 0.08em;
+	line-height: 20px;
+	text-transform: uppercase;
+}
+
+.lunara-ai-classic-root .lunara-ai-classic-band-brand {
+	color: var(--laic-gold);
+}
+
+.lunara-ai-classic-root .description {
+	margin: 0 0 16px;
+	color: var(--laic-text-soft);
+	font-size: 13px;
+	font-style: normal;
+	line-height: 1.5;
+}
+
+/* Fields. */
+
+.lunara-ai-classic-root .lunara-ai-classic-fields {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 80px;
+	gap: 16px 8px;
+}
+
+.lunara-ai-classic-root .lunara-ai-classic-field {
+	display: flex;
+	flex-direction: column;
+	grid-column: 1 / -1;
+	min-width: 0;
+}
+
+.lunara-ai-classic-root .lunara-ai-classic-field-title {
+	grid-column: 1;
+}
+
+.lunara-ai-classic-root .lunara-ai-classic-field-year {
+	grid-column: 2;
+}
+
 .lunara-ai-classic-root label {
 	display: block;
+	margin: 0 0 4px;
+	color: var(--laic-text);
+	font-size: 13px;
 	font-weight: 600;
-	margin: 10px 0 4px;
+	line-height: 20px;
 }
 
-.lunara-ai-classic-root .button-primary {
-	margin-top: 12px;
+.lunara-ai-classic-root input.widefat,
+.lunara-ai-classic-root select.widefat,
+.lunara-ai-classic-root textarea.widefat {
+	display: block;
 	width: 100%;
+	max-width: none;
+	min-height: 32px;
+	margin: 0;
+	border: 1px solid var(--laic-line);
+	border-radius: 0;
+	background-color: #fff;
+	box-shadow: none;
+	color: var(--laic-text);
+	font-family: inherit;
 }
 
-.lunara-ai-classic-use-selection {
-	margin-top: 6px;
-	width: 100%;
+.lunara-ai-classic-root input.widefat {
+	padding: 0 8px;
 }
 
-.lunara-ai-classic-status {
-	margin: 10px 0;
-	min-height: 18px;
+.lunara-ai-classic-root select.widefat {
+	padding-block: 0;
+	padding-inline: 8px 28px;
+	line-height: 30px;
 }
 
-.lunara-ai-classic-status.is-error {
-	color: #b32d2e;
-}
-
-.lunara-ai-classic-actions {
-	display: grid;
-	gap: 6px;
-	grid-template-columns: 1fr;
-	margin: 10px 0;
-}
-
-.lunara-ai-classic-result {
-	background: #f6f7f7;
-	border: 1px solid #dcdcde;
-	font-size: 12px;
+.lunara-ai-classic-root textarea.widefat {
+	min-height: 72px;
+	padding: 6px 8px;
 	line-height: 1.5;
+	resize: vertical;
+}
+
+.lunara-ai-classic-root input.widefat::placeholder,
+.lunara-ai-classic-root textarea.widefat::placeholder {
+	color: var(--laic-placeholder);
+	opacity: 1;
+}
+
+.lunara-ai-classic-root input.widefat:hover,
+.lunara-ai-classic-root select.widefat:hover,
+.lunara-ai-classic-root textarea.widefat:hover {
+	border-color: var(--laic-navy);
+	color: var(--laic-text);
+}
+
+/*
+ * Focus ring. Gold on the white admin ground is 2.25:1, under the 3:1 a focus
+ * indicator needs, so the ring is navy (18.4:1) and gold is the inner accent.
+ */
+.lunara-ai-classic-root input.widefat:focus,
+.lunara-ai-classic-root select.widefat:focus,
+.lunara-ai-classic-root textarea.widefat:focus {
+	border-color: var(--laic-navy);
+	box-shadow: inset 0 0 0 1px var(--laic-gold);
+	color: var(--laic-text);
+	outline: 2px solid var(--laic-navy);
+	outline-offset: 2px;
+}
+
+/* Quiet buttons: Use Selected Text and the apply actions. */
+
+.lunara-ai-classic-root .button.lunara-ai-classic-use-selection,
+.lunara-ai-classic-root .lunara-ai-classic-actions .button {
+	display: block;
+	width: 100%;
+	min-height: 32px;
+	margin: 0;
+	padding: 4px 8px;
+	border: 1px solid var(--laic-line);
+	border-radius: 0;
+	background: #fff;
+	box-shadow: none;
+	color: var(--laic-text);
+	font-size: 13px;
+	font-weight: 500;
+	line-height: 16px;
+	text-align: center;
+	white-space: normal;
+}
+
+.lunara-ai-classic-root .button.lunara-ai-classic-use-selection {
+	margin-top: 8px;
+}
+
+/* Two to a row in the side column: 4px keeps the longest label on one line. */
+.lunara-ai-classic-root .lunara-ai-classic-actions .button {
+	padding: 4px;
+}
+
+.lunara-ai-classic-root .button.lunara-ai-classic-use-selection:hover,
+.lunara-ai-classic-root .lunara-ai-classic-actions .button:hover {
+	border-color: var(--laic-navy);
+	background: var(--laic-surface);
+	color: var(--laic-text);
+}
+
+.lunara-ai-classic-root .button.lunara-ai-classic-use-selection:focus,
+.lunara-ai-classic-root .lunara-ai-classic-actions .button:focus {
+	border-color: var(--laic-line);
+	background: #fff;
+	box-shadow: none;
+	color: var(--laic-text);
+	outline: 0;
+}
+
+.lunara-ai-classic-root .button.lunara-ai-classic-use-selection:focus-visible,
+.lunara-ai-classic-root .lunara-ai-classic-actions .button:focus-visible {
+	border-color: var(--laic-navy);
+	box-shadow: inset 0 0 0 1px var(--laic-gold);
+	outline: 2px solid var(--laic-navy);
+	outline-offset: 2px;
+}
+
+.lunara-ai-classic-root .button.lunara-ai-classic-use-selection:active,
+.lunara-ai-classic-root .lunara-ai-classic-actions .button:active {
+	border-color: var(--laic-navy);
+	background: var(--laic-hairline);
+	box-shadow: none;
+	color: var(--laic-text);
+}
+
+/* Primary action and status line. */
+
+.lunara-ai-classic-root .lunara-ai-classic-run {
+	margin-top: 16px;
+}
+
+.lunara-ai-classic-root .button.lunara-ai-classic-generate {
+	position: relative;
+	display: block;
+	width: 100%;
+	min-height: 40px;
+	margin: 0;
+	padding: 4px 16px;
+	overflow: hidden;
+	border: 1px solid var(--laic-navy);
+	border-radius: 0;
+	background: var(--laic-navy);
+	box-shadow: none;
+	color: var(--laic-gold-light);
+	font-size: 13px;
+	font-weight: 600;
+	letter-spacing: 0.08em;
+	line-height: 20px;
+	text-align: center;
+	text-shadow: none;
+	text-transform: uppercase;
+	white-space: normal;
+}
+
+.lunara-ai-classic-root .button.lunara-ai-classic-generate:hover {
+	border-color: var(--laic-gold);
+	background: var(--laic-navy-surface);
+	color: var(--laic-gold-light);
+}
+
+.lunara-ai-classic-root .button.lunara-ai-classic-generate:focus {
+	border-color: var(--laic-navy);
+	background: var(--laic-navy);
+	box-shadow: none;
+	color: var(--laic-gold-light);
+	outline: 0;
+}
+
+.lunara-ai-classic-root .button.lunara-ai-classic-generate:focus-visible {
+	border-color: var(--laic-gold);
+	outline: 2px solid var(--laic-navy);
+	outline-offset: 2px;
+}
+
+.lunara-ai-classic-root .button.lunara-ai-classic-generate:active {
+	border-color: var(--laic-gold);
+	background: var(--laic-navy-surface);
+	box-shadow: none;
+	color: var(--laic-gold);
+}
+
+/*
+ * Busy: the script disables the button for the length of the request. Core
+ * sets its own disabled colours with !important, so these need it too.
+ */
+.lunara-ai-classic-root .button.lunara-ai-classic-generate:disabled {
+	border-color: var(--laic-navy-surface) !important;
+	background: var(--laic-navy-surface) !important;
+	color: var(--laic-muted) !important;
+	cursor: progress;
+}
+
+.lunara-ai-classic-root .button.lunara-ai-classic-generate:disabled::after {
+	content: "";
+	position: absolute;
+	bottom: 0;
+	left: 0;
+	width: 100%;
+	height: 2px;
+	background: var(--laic-gold);
+}
+
+.lunara-ai-classic-root .lunara-ai-classic-status {
+	min-height: 24px;
+	margin: 8px 0 0;
+	padding: 2px 0;
+	color: var(--laic-text-soft);
+	font-size: 13px;
+	line-height: 20px;
+	overflow-wrap: anywhere;
+}
+
+/* Error: red text, and a left rule and tinted block so colour is not the only cue. */
+.lunara-ai-classic-root .lunara-ai-classic-status.is-error {
+	padding-inline: 8px;
+	border-inline-start: 3px solid var(--laic-error);
+	background: var(--laic-error-surface);
+	color: var(--laic-error);
+}
+
+/* Result. */
+
+.lunara-ai-classic-root .lunara-ai-classic-result-wrap {
+	margin-top: 8px;
+	padding-top: 16px;
+	border-top: 1px solid var(--laic-hairline);
+}
+
+.lunara-ai-classic-root .lunara-ai-classic-result-wrap[hidden] {
+	display: none;
+}
+
+/*
+ * The script shows this block as soon as a request starts and leaves it open
+ * after a failure. With no result every apply action only answers "Generate a
+ * result first", so the block waits for text. Kept apart from the rule above:
+ * a browser without :has() drops this rule alone.
+ */
+.lunara-ai-classic-root .lunara-ai-classic-result-wrap:has(.lunara-ai-classic-result:empty) {
+	display: none;
+}
+
+.lunara-ai-classic-root .lunara-ai-classic-hint {
+	margin: 4px 0 0;
+	color: var(--laic-text-soft);
+	font-size: 13px;
+	line-height: 20px;
+}
+
+/* Six actions: 2 by 3 in the side column. If a label wraps, every row grows with it. */
+.lunara-ai-classic-root .lunara-ai-classic-actions {
+	display: grid;
+	grid-auto-rows: 1fr;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 8px;
+	margin: 16px 0;
+}
+
+.lunara-ai-classic-root .lunara-ai-classic-result {
 	max-height: 420px;
+	margin: 0;
+	padding: 12px;
 	overflow: auto;
-	padding: 10px;
+	border: 1px solid var(--laic-hairline);
+	border-top: 2px solid var(--laic-gold);
+	background: var(--laic-surface);
+	color: var(--laic-text);
+	font-family: var(--laic-font);
+	font-size: 13px;
+	line-height: 1.5;
+	overflow-wrap: anywhere;
 	white-space: pre-wrap;
+}
+
+.lunara-ai-classic-root .lunara-ai-classic-result:focus-visible {
+	outline: 2px solid var(--laic-navy);
+	outline-offset: 2px;
+}
+
+/*
+ * Touch widths: wp-admin grows its controls and sets field text to 16px here,
+ * and the panel follows. Declared before the container rules, which then
+ * decide the columns of a wide box.
+ */
+
+@media screen and (max-width: 782px) {
+	.lunara-ai-classic-root .lunara-ai-classic-fields {
+		grid-template-columns: minmax(0, 1fr) 96px;
+	}
+
+	.lunara-ai-classic-root input.widefat,
+	.lunara-ai-classic-root select.widefat,
+	.lunara-ai-classic-root .button.lunara-ai-classic-use-selection,
+	.lunara-ai-classic-root .lunara-ai-classic-actions .button {
+		min-height: 40px;
+	}
+
+	.lunara-ai-classic-root select.widefat {
+		line-height: 38px;
+	}
+
+	.lunara-ai-classic-root .button.lunara-ai-classic-generate {
+		min-height: 44px;
+	}
+}
+
+/* A box under 240px (the block editor sidebar): one action to a row. */
+
+@container lunara-ai-classic (max-width: 239px) {
+	.lunara-ai-classic-root .lunara-ai-classic-actions {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+/* A wide box: the one-column editor layout, or the box moved under the editor. */
+
+@container lunara-ai-classic (min-width: 520px) {
+	.lunara-ai-classic-root .lunara-ai-classic-actions {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+
+	.lunara-ai-classic-root .lunara-ai-classic-fields {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 96px;
+		gap: 16px;
+	}
+
+	.lunara-ai-classic-root .lunara-ai-classic-field-mode,
+	.lunara-ai-classic-root .lunara-ai-classic-field-notes {
+		grid-column: 1;
+	}
+
+	.lunara-ai-classic-root .lunara-ai-classic-field-title {
+		grid-column: 2;
+	}
+
+	.lunara-ai-classic-root .lunara-ai-classic-field-year {
+		grid-column: 3;
+	}
+
+	.lunara-ai-classic-root .lunara-ai-classic-field-reference {
+		grid-column: 2 / -1;
+	}
+
+	.lunara-ai-classic-root .lunara-ai-classic-field-notes textarea.widefat {
+		flex: 1 0 auto;
+	}
+}
+
+@container lunara-ai-classic (min-width: 800px) {
+	.lunara-ai-classic-root .lunara-ai-classic-actions {
+		grid-template-columns: repeat(6, minmax(0, 1fr));
+	}
+}
+
+/* Motion: colour fades and the busy sweep, only when motion is welcome. */
+
+@media (prefers-reduced-motion: no-preference) {
+	.lunara-ai-classic-root input.widefat,
+	.lunara-ai-classic-root select.widefat,
+	.lunara-ai-classic-root textarea.widefat,
+	.lunara-ai-classic-root .button {
+		transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+	}
+
+	.lunara-ai-classic-root .button.lunara-ai-classic-generate:disabled::after {
+		width: 40%;
+		animation: lunara-ai-classic-sweep 1.4s ease-in-out infinite;
+	}
+}
+
+@keyframes lunara-ai-classic-sweep {
+	from {
+		transform: translateX(-100%);
+	}
+
+	to {
+		transform: translateX(250%);
+	}
 }
