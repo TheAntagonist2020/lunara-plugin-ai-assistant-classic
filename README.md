@@ -30,6 +30,17 @@ The version is set in `lunara-ai-assistant-classic.php`: the plugin header and
 `Stable tag`, so a release changes that line too. The release contract checks
 that all three agree; no test pins the number.
 
+### 0.6.4 Current models, and complete replies from every provider
+
+- New default models. OpenAI: `gpt-6.1-terra` (it was `gpt-4o`, which OpenAI shuts down on 2027-01-14). Gemini: `gemini-helium` (it was `gemini-2.0-flash`, which Google shut down on 2026-06-01). Anthropic stays `claude-sonnet-5`. Dates: [OpenAI](https://developers.openai.com/api/docs/deprecations), [Google](https://aistudio.google.com/docs/deprecations), [Anthropic](https://platform.claude.com/docs/en/about-claude/model-deprecations).
+- An old default in the saved settings no longer reaches a provider. Before this release, each save of the settings form also stored the default model of that day. A saved `gpt-4o`, `gemini-2.0-flash` or `claude-sonnet-4-20250514` now reads as the current default. The saved option is not rewritten.
+- An empty model field means the recommended model. The field shows that model as a placeholder, and a save does not store it, so a later release can change it.
+- A model that a person typed goes out unchanged. When the provider does not offer it (HTTP 404, or the OpenAI error code `model_not_found`), the same request goes out once more with the default model, and the status line of the meta box says so. `/generate` returns `text`, `model` and `notice`. A Control Desk snapshot also records `model`.
+- OpenAI and Gemini replies follow the rule that 0.6.3 set for Anthropic: a reply that was cut off, was declined or holds no text is an error, not a result. The error codes are `lunara_{provider}_truncated`, `_refusal`, `_stopped` and `_empty`. The model's reasoning and progress notes are not part of the text.
+- Every provider gets the same wait of 240 seconds, with the same plain sentence after a timeout. OpenAI and Gemini had 60 seconds, which is short for a model that thinks before it writes.
+- Gemini writes JSON only for `/suggest`, which reads JSON. The meta box asked for JSON too, although it shows plain text.
+- `tests/openai-gemini-replies.php`, `tests/model-settings.php` and `tests/editor-notice-runtime.js` check this with a stubbed HTTP layer. Not measured: a real reply from the new default models.
+
 ### 0.6.3 Anthropic early stops
 
 - An Anthropic reply that stops early is an error, not a result. `stop_reason` `max_tokens` and `model_context_window_exceeded` return the error code `lunara_anthropic_truncated`. `refusal` returns `lunara_anthropic_refusal`. The partial text is discarded, so the meta box does not show it and Control Desk does not store it as a suggestion snapshot.
@@ -57,7 +68,7 @@ Do not commit OpenAI, Anthropic, Gemini, Google, WordPress application passwords
 
 ## Verification
 
-- Run PHP lint, `php tests/release-contract.php`, `php tests/brand-name-contract.php` and `php tests/anthropic-stop-reason.php` after edits.
+- Run PHP lint and every test in `tests/` after edits (`.github/workflows/lint.yml` lists the commands). `tests/provider-fixture.php` is a helper.
 - Confirm Settings > LUNARA FILM AI Classic loads.
 - Confirm Classic Editor screens still show the LUNARA FILM AI meta box for configured post types.
 - Confirm public routes do not leak AI settings, prompts, keys, or admin assets.

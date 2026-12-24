@@ -16,200 +16,7 @@
  * Run: php tests/anthropic-stop-reason.php
  */
 
-define( 'ABSPATH', __DIR__ . '/' );
-
-// A key in the shell must never reach this test. Settings supply a fake one.
-foreach ( array( 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY' ) as $lunara_test_env ) {
-	putenv( $lunara_test_env );
-}
-
-$GLOBALS['lunara_test_options']   = array();
-$GLOBALS['lunara_test_posts']     = array();
-$GLOBALS['lunara_test_meta']      = array();
-$GLOBALS['lunara_test_requests']  = array();
-$GLOBALS['lunara_test_responses'] = array();
-
-class WP_Error {
-	/** @var string */
-	private $code;
-	/** @var string */
-	private $message;
-	/** @var mixed */
-	private $data;
-
-	public function __construct( $code = '', $message = '', $data = '' ) {
-		$this->code    = (string) $code;
-		$this->message = (string) $message;
-		$this->data    = $data;
-	}
-
-	public function get_error_code() {
-		return $this->code;
-	}
-
-	public function get_error_message() {
-		return $this->message;
-	}
-
-	public function get_error_data() {
-		return $this->data;
-	}
-}
-
-class WP_REST_Request {
-	/** @var array */
-	private $params;
-
-	public function __construct( array $params = array() ) {
-		$this->params = $params;
-	}
-
-	public function get_param( $key ) {
-		return isset( $this->params[ $key ] ) ? $this->params[ $key ] : null;
-	}
-}
-
-class WP_Post {
-	public $ID           = 0;
-	public $post_type    = 'journal';
-	public $post_status  = 'draft';
-	public $post_title   = '';
-	public $post_excerpt = '';
-	public $post_content = '';
-}
-
-function plugin_dir_path( $file ) {
-	return rtrim( dirname( $file ), '/\\' ) . '/';
-}
-
-function plugin_dir_url( $file ) {
-	return 'https://example.test/wp-content/plugins/' . basename( dirname( $file ) ) . '/';
-}
-
-function add_action() {
-}
-
-function __( $text ) {
-	return $text;
-}
-
-function absint( $value ) {
-	return abs( (int) $value );
-}
-
-function is_wp_error( $thing ) {
-	return $thing instanceof WP_Error;
-}
-
-function get_option( $name, $default = false ) {
-	return array_key_exists( $name, $GLOBALS['lunara_test_options'] ) ? $GLOBALS['lunara_test_options'][ $name ] : $default;
-}
-
-function wp_parse_args( $args, $defaults = array() ) {
-	return array_merge( $defaults, (array) $args );
-}
-
-function sanitize_key( $key ) {
-	return preg_replace( '/[^a-z0-9_\-]/', '', strtolower( (string) $key ) );
-}
-
-function wp_strip_all_tags( $text ) {
-	return trim( strip_tags( (string) $text ) );
-}
-
-function sanitize_text_field( $text ) {
-	return trim( preg_replace( '/\s+/', ' ', strip_tags( (string) $text ) ) );
-}
-
-function sanitize_textarea_field( $text ) {
-	return trim( strip_tags( (string) $text ) );
-}
-
-function wp_json_encode( $data, $options = 0 ) {
-	return json_encode( $data, $options );
-}
-
-function rest_ensure_response( $data ) {
-	return $data;
-}
-
-function get_post( $post_id ) {
-	return isset( $GLOBALS['lunara_test_posts'][ $post_id ] ) ? $GLOBALS['lunara_test_posts'][ $post_id ] : null;
-}
-
-function get_the_title( $post ) {
-	return $post->post_title;
-}
-
-function has_post_thumbnail( $post_id ) {
-	return false;
-}
-
-function taxonomy_exists( $taxonomy ) {
-	return false;
-}
-
-function get_post_meta( $post_id, $key, $single = false ) {
-	return isset( $GLOBALS['lunara_test_meta'][ $post_id ][ $key ] ) ? $GLOBALS['lunara_test_meta'][ $post_id ][ $key ] : '';
-}
-
-function update_post_meta( $post_id, $key, $value ) {
-	$GLOBALS['lunara_test_meta'][ $post_id ][ $key ] = $value;
-	return true;
-}
-
-/**
- * The stubbed HTTP layer. It records each request and hands back the next
- * queued response. A test that sends more requests than it queued fails.
- */
-function wp_remote_post( $url, $args = array() ) {
-	$GLOBALS['lunara_test_requests'][] = array(
-		'url'     => $url,
-		'headers' => isset( $args['headers'] ) ? $args['headers'] : array(),
-		'timeout' => isset( $args['timeout'] ) ? $args['timeout'] : null,
-		'body'    => json_decode( isset( $args['body'] ) ? (string) $args['body'] : '', true ),
-	);
-
-	if ( ! $GLOBALS['lunara_test_responses'] ) {
-		return new WP_Error( 'lunara_test_unqueued', 'The test queued no response for this request.' );
-	}
-
-	return array_shift( $GLOBALS['lunara_test_responses'] );
-}
-
-function wp_remote_retrieve_response_code( $response ) {
-	return isset( $response['response']['code'] ) ? $response['response']['code'] : '';
-}
-
-function wp_remote_retrieve_body( $response ) {
-	return isset( $response['body'] ) ? $response['body'] : '';
-}
-
-require dirname( __DIR__ ) . '/lunara-ai-assistant-classic.php';
-
-$lunara_test_failures = array();
-$lunara_test_checks   = 0;
-
-function lunara_test_check( $condition, $message ) {
-	global $lunara_test_failures, $lunara_test_checks;
-	++$lunara_test_checks;
-	if ( ! $condition ) {
-		$lunara_test_failures[] = $message;
-	}
-}
-
-/**
- * Queue one Anthropic HTTP response.
- *
- * @param int   $status HTTP status.
- * @param array $body   Decoded body.
- */
-function lunara_test_queue( $status, array $body ) {
-	$GLOBALS['lunara_test_responses'][] = array(
-		'response' => array( 'code' => $status ),
-		'body'     => json_encode( $body ),
-	);
-}
+require __DIR__ . '/provider-fixture.php';
 
 /**
  * A Messages API reply body.
@@ -252,47 +59,6 @@ function lunara_test_message( $stop_reason, array $texts ) {
 	return $message;
 }
 
-/**
- * Queue one transport failure, as wp_remote_post() reports it.
- *
- * @param string $message Transport message.
- */
-function lunara_test_queue_transport_error( $message ) {
-	$GLOBALS['lunara_test_responses'][] = new WP_Error( 'http_request_failed', $message );
-}
-
-function lunara_test_reset() {
-	$GLOBALS['lunara_test_requests']  = array();
-	$GLOBALS['lunara_test_responses'] = array();
-	$GLOBALS['lunara_test_meta']      = array();
-}
-
-function lunara_test_generate() {
-	return Lunara_AI_Assistant_Classic::rest_generate(
-		new WP_REST_Request(
-			array(
-				'mode'        => 'titles',
-				'postType'    => 'journal',
-				'postTitle'   => 'A working title',
-				'postContent' => '<p>The draft body.</p>',
-				'notes'       => 'Sharper, please.',
-			)
-		)
-	);
-}
-
-function lunara_test_suggest() {
-	return Lunara_AI_Assistant_Classic::rest_suggest(
-		new WP_REST_Request(
-			array(
-				'postId' => 41,
-				'intent' => 'package',
-				'note'   => '',
-			)
-		)
-	);
-}
-
 // Saved settings pin Anthropic, with a model id that is not the default. The
 // plugin must send exactly what the site saved.
 $GLOBALS['lunara_test_options'][ Lunara_AI_Assistant_Classic::OPTION_KEY ] = array(
@@ -301,14 +67,6 @@ $GLOBALS['lunara_test_options'][ Lunara_AI_Assistant_Classic::OPTION_KEY ] = arr
 	'anthropic_model'   => 'saved-model-id',
 	'system_prompt'     => 'Test system prompt.',
 );
-
-$lunara_test_post               = new WP_Post();
-$lunara_test_post->ID           = 41;
-$lunara_test_post->post_title   = 'A working title';
-$lunara_test_post->post_content = '<p>The draft body.</p>';
-$GLOBALS['lunara_test_posts'][41] = $lunara_test_post;
-
-$lunara_test_snapshots = Lunara_AI_Assistant_Classic::SUGGESTION_META;
 
 // 1. A complete reply is returned, and the request keeps its shape.
 lunara_test_reset();
@@ -526,7 +284,7 @@ foreach ( $lunara_test_timeouts as $transport_message ) {
 
 	lunara_test_check( is_wp_error( $result ) && 'lunara_anthropic_timeout' === $result->get_error_code(), "A timeout ({$transport_message}) must use the timeout error code." );
 	lunara_test_check( is_wp_error( $result ) && '' !== trim( $result->get_error_message() ) && false === stripos( $result->get_error_message(), 'cURL' ) && false === stripos( $result->get_error_message(), 'fsocket' ), "A timeout ({$transport_message}) must not show the transport text to the editor." );
-	lunara_test_check( is_wp_error( $result ) && false !== strpos( $result->get_error_message(), (string) Lunara_AI_Assistant_Classic::ANTHROPIC_TIMEOUT ), "A timeout ({$transport_message}) must say how long the plugin waited." );
+	lunara_test_check( is_wp_error( $result ) && false !== strpos( $result->get_error_message(), (string) Lunara_AI_Assistant_Classic::REPLY_TIMEOUT ), "A timeout ({$transport_message}) must say how long the plugin waited." );
 	lunara_test_check( isset( $data['status'] ) && $data['status'] >= 400, "A timeout ({$transport_message}) must carry an HTTP error status." );
 	lunara_test_check( 1 === count( $GLOBALS['lunara_test_requests'] ), "A timeout ({$transport_message}) must not be retried by itself." );
 }
@@ -563,9 +321,4 @@ foreach ( $lunara_test_empty_replies as $label => $empty_reply ) {
 	lunara_test_check( empty( $GLOBALS['lunara_test_meta'][41][ $lunara_test_snapshots ] ), "A Control Desk reply with {$label} must not be stored as a snapshot." );
 }
 
-if ( $lunara_test_failures ) {
-	fwrite( STDERR, "Anthropic stop reason test failed:\n- " . implode( "\n- ", $lunara_test_failures ) . "\n" );
-	exit( 1 );
-}
-
-echo "Anthropic stop reason test passed: {$lunara_test_checks} checks.\n";
+lunara_test_finish( 'Anthropic stop reason' );

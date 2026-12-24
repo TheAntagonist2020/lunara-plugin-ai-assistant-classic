@@ -170,7 +170,7 @@
             })
             .then(function (data) {
                 renderResult(root, data.text || 'No text returned.');
-                setStatus(root, LunaraAIClassic.i18n.ready, false);
+                setStatus(root, data.notice || LunaraAIClassic.i18n.ready, false);
             })
             .catch(function (error) {
                 setStatus(root, error.message || LunaraAIClassic.i18n.failed, true);

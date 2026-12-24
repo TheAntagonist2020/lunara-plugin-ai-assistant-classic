@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       LUNARA FILM AI Assistant Classic
  * Description:       Private LUNARA FILM editorial assistant for the Classic Editor, including Journal and Review post types.
- * Version:           0.6.3
+ * Version:           0.6.4
  * Author:            LUNARA FILM
  * Requires at least: 6.3
  * Tested up to:      7.1
@@ -14,7 +14,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'LUNARA_AI_ASSISTANT_CLASSIC_VERSION', '0.6.3' );
+define( 'LUNARA_AI_ASSISTANT_CLASSIC_VERSION', '0.6.4' );
 define( 'LUNARA_AI_ASSISTANT_CLASSIC_FILE', __FILE__ );
 define( 'LUNARA_AI_ASSISTANT_CLASSIC_PATH', plugin_dir_path( __FILE__ ) );
 define( 'LUNARA_AI_ASSISTANT_CLASSIC_URL', plugin_dir_url( __FILE__ ) );
@@ -29,6 +29,27 @@ final class Lunara_AI_Assistant_Classic {
 	const SUGGESTION_LIMIT = 5;
 
 	/**
+	 * The settings field that holds the model of each provider.
+	 */
+	const MODEL_FIELDS = array(
+		'openai'    => 'model',
+		'anthropic' => 'anthropic_model',
+		'gemini'    => 'gemini_model',
+	);
+
+	/**
+	 * Earlier defaults of this plugin that their providers shut down: gpt-4o on
+	 * 2027-01-14, claude-sonnet-4-20250514 on 2026-06-15 and gemini-2.0-flash
+	 * on 2026-06-01.
+	 *
+	 * Before 0.6.4 each save of the settings form also stored the default model
+	 * of that day. One of these names in the database is therefore no choice
+	 * that a person made, and get_settings() answers with the current default.
+	 * Such a site can also hold claude-sonnet-5: add it here when it goes.
+	 */
+	const OLD_DEFAULT_MODELS = array( 'gpt-4o', 'claude-sonnet-4-20250514', 'gemini-2.0-flash' );
+
+	/**
 	 * Output ceiling for one Anthropic reply, in tokens. The model's thinking
 	 * counts against it, so the earlier 4096 could cut a long package short.
 	 */
@@ -41,11 +62,12 @@ final class Lunara_AI_Assistant_Classic {
 	const ANTHROPIC_FALLBACK_MAX_TOKENS = 4096;
 
 	/**
-	 * Seconds to wait for one Anthropic reply. It was 60 while the ceiling
-	 * was 4096. The wait grows with the ceiling, so a reply that fills the
-	 * new ceiling needs no more speed from the model than before.
+	 * Seconds to wait for one reply from a provider. Current models think
+	 * before they write, so a complete reply can take minutes. The wait also
+	 * fits the Anthropic ceiling above: it was 60 while that ceiling was 4096,
+	 * and it grew with it.
 	 */
-	const ANTHROPIC_TIMEOUT = 240;
+	const REPLY_TIMEOUT = 240;
 
 	/**
 	 * Boot plugin hooks.
@@ -67,11 +89,11 @@ final class Lunara_AI_Assistant_Classic {
 		return array(
 			'provider'          => 'auto',
 			'api_key'           => '',
-			'model'             => 'gpt-4o',
+			'model'             => 'gpt-6.1-terra',
 			'anthropic_api_key' => '',
 			'anthropic_model'   => 'claude-sonnet-5',
 			'gemini_api_key'    => '',
-			'gemini_model'      => 'gemini-2.0-flash',
+			'gemini_model'      => 'gemini-helium',
 			'post_types'        => 'post,journal,review',
 			'system_prompt'     => self::default_system_prompt(),
 		);
@@ -80,11 +102,24 @@ final class Lunara_AI_Assistant_Classic {
 	/**
 	 * Get settings with defaults.
 	 *
+	 * An empty model, or an old default that its provider shut down, reads as
+	 * the current default. The saved option itself is not changed.
+	 *
 	 * @return array
 	 */
 	public static function get_settings() {
-		$saved = get_option( self::OPTION_KEY, array() );
-		return wp_parse_args( is_array( $saved ) ? $saved : array(), self::default_settings() );
+		$saved    = get_option( self::OPTION_KEY, array() );
+		$defaults = self::default_settings();
+		$settings = wp_parse_args( is_array( $saved ) ? $saved : array(), $defaults );
+
+		foreach ( self::MODEL_FIELDS as $field ) {
+			$settings[ $field ] = trim( (string) $settings[ $field ] );
+			if ( '' === $settings[ $field ] || in_array( $settings[ $field ], self::OLD_DEFAULT_MODELS, true ) ) {
+				$settings[ $field ] = $defaults[ $field ];
+			}
+		}
+
+		return $settings;
 	}
 
 	/**
@@ -155,17 +190,7 @@ final class Lunara_AI_Assistant_Classic {
 	 * @return string
 	 */
 	private static function get_provider_model( $provider ) {
-		$settings = self::get_settings();
-
-		if ( 'anthropic' === $provider ) {
-			return trim( (string) $settings['anthropic_model'] );
-		}
-
-		if ( 'gemini' === $provider ) {
-			return trim( (string) $settings['gemini_model'] );
-		}
-
-		return trim( (string) $settings['model'] );
+		return self::get_settings()[ self::MODEL_FIELDS[ $provider ] ];
 	}
 
 	/**
@@ -307,11 +332,11 @@ final class Lunara_AI_Assistant_Classic {
 		return array(
 			'provider'          => $provider,
 			'api_key'           => self::sanitize_secret_setting( $input, 'api_key', 'clear_api_key', $existing ),
-			'model'             => isset( $input['model'] ) ? sanitize_text_field( wp_unslash( $input['model'] ) ) : $defaults['model'],
+			'model'             => isset( $input['model'] ) ? sanitize_text_field( wp_unslash( $input['model'] ) ) : '',
 			'anthropic_api_key' => self::sanitize_secret_setting( $input, 'anthropic_api_key', 'clear_anthropic_api_key', $existing ),
-			'anthropic_model'   => isset( $input['anthropic_model'] ) ? sanitize_text_field( wp_unslash( $input['anthropic_model'] ) ) : $defaults['anthropic_model'],
+			'anthropic_model'   => isset( $input['anthropic_model'] ) ? sanitize_text_field( wp_unslash( $input['anthropic_model'] ) ) : '',
 			'gemini_api_key'    => self::sanitize_secret_setting( $input, 'gemini_api_key', 'clear_gemini_api_key', $existing ),
-			'gemini_model'      => isset( $input['gemini_model'] ) ? sanitize_text_field( wp_unslash( $input['gemini_model'] ) ) : $defaults['gemini_model'],
+			'gemini_model'      => isset( $input['gemini_model'] ) ? sanitize_text_field( wp_unslash( $input['gemini_model'] ) ) : '',
 			'post_types'        => isset( $input['post_types'] ) ? sanitize_text_field( wp_unslash( $input['post_types'] ) ) : $defaults['post_types'],
 			'system_prompt'     => isset( $input['system_prompt'] ) ? sanitize_textarea_field( wp_unslash( $input['system_prompt'] ) ) : $defaults['system_prompt'],
 		);
@@ -336,6 +361,36 @@ final class Lunara_AI_Assistant_Classic {
 				<p class="description"><?php echo esc_html( $description ); ?></p>
 				<?php if ( $has_value ) : ?>
 					<label><input type="checkbox" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[<?php echo esc_attr( $clear_field ); ?>]" value="1" /> <?php esc_html_e( 'Clear stored fallback key on save', 'lunara-ai-assistant-classic' ); ?></label>
+				<?php endif; ?>
+			</td>
+		</tr>
+		<?php
+	}
+
+	/**
+	 * Render one model setting row.
+	 *
+	 * The field is empty while the default model is in use, so a save does not
+	 * store the default of today as if a person had chosen it.
+	 *
+	 * @param string $provider Provider key.
+	 * @param string $label Label.
+	 */
+	private static function render_model_row( $provider, $label ) {
+		$field    = self::MODEL_FIELDS[ $provider ];
+		$field_id = 'lunara-classic-' . str_replace( '_', '-', $field );
+		$default  = self::default_settings()[ $field ];
+		$model    = self::get_provider_model( $provider );
+		$saved    = get_option( self::OPTION_KEY, array() );
+		$saved    = isset( $saved[ $field ] ) ? trim( (string) $saved[ $field ] ) : '';
+		?>
+		<tr>
+			<th scope="row"><label for="<?php echo esc_attr( $field_id ); ?>"><?php echo esc_html( $label ); ?></label></th>
+			<td>
+				<input id="<?php echo esc_attr( $field_id ); ?>" type="text" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[<?php echo esc_attr( $field ); ?>]" value="<?php echo esc_attr( $default === $model ? '' : $model ); ?>" class="regular-text" placeholder="<?php echo esc_attr( $default ); ?>" />
+				<p class="description"><?php echo esc_html( sprintf( /* translators: %s: model name */ __( 'Leave this empty to use the recommended model, %s. Plugin updates then keep it current.', 'lunara-ai-assistant-classic' ), $default ) ); ?></p>
+				<?php if ( in_array( $saved, self::OLD_DEFAULT_MODELS, true ) ) : ?>
+					<p class="description"><?php echo esc_html( sprintf( /* translators: %s: model name */ __( 'The saved model %s is out of date, so the plugin uses the recommended model.', 'lunara-ai-assistant-classic' ), $saved ) ); ?></p>
 				<?php endif; ?>
 			</td>
 		</tr>
@@ -386,12 +441,7 @@ final class Lunara_AI_Assistant_Classic {
 						__( 'Best practice: define LUNARA_OPENAI_API_KEY or OPENAI_API_KEY on the server. This field is a private fallback and is never printed back.', 'lunara-ai-assistant-classic' ),
 						! empty( $settings['api_key'] )
 					);
-					?>
-					<tr>
-						<th scope="row"><label for="lunara-classic-model"><?php esc_html_e( 'OpenAI model', 'lunara-ai-assistant-classic' ); ?></label></th>
-						<td><input id="lunara-classic-model" type="text" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[model]" value="<?php echo esc_attr( $settings['model'] ); ?>" class="regular-text" /></td>
-					</tr>
-					<?php
+					self::render_model_row( 'openai', __( 'OpenAI model', 'lunara-ai-assistant-classic' ) );
 					self::render_secret_row(
 						'anthropic_api_key',
 						'clear_anthropic_api_key',
@@ -399,12 +449,7 @@ final class Lunara_AI_Assistant_Classic {
 						__( 'Best practice: define LUNARA_ANTHROPIC_API_KEY or ANTHROPIC_API_KEY on the server. Used for voice, taste, and rewrite critique suggestions.', 'lunara-ai-assistant-classic' ),
 						! empty( $settings['anthropic_api_key'] )
 					);
-					?>
-					<tr>
-						<th scope="row"><label for="lunara-classic-anthropic-model"><?php esc_html_e( 'Anthropic model', 'lunara-ai-assistant-classic' ); ?></label></th>
-						<td><input id="lunara-classic-anthropic-model" type="text" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[anthropic_model]" value="<?php echo esc_attr( $settings['anthropic_model'] ); ?>" class="regular-text" /></td>
-					</tr>
-					<?php
+					self::render_model_row( 'anthropic', __( 'Anthropic model', 'lunara-ai-assistant-classic' ) );
 					self::render_secret_row(
 						'gemini_api_key',
 						'clear_gemini_api_key',
@@ -412,11 +457,8 @@ final class Lunara_AI_Assistant_Classic {
 						__( 'Best practice: define LUNARA_GEMINI_API_KEY, GEMINI_API_KEY, or GOOGLE_API_KEY on the server. Used for context and ledger suggestion passes.', 'lunara-ai-assistant-classic' ),
 						! empty( $settings['gemini_api_key'] )
 					);
+					self::render_model_row( 'gemini', __( 'Gemini model', 'lunara-ai-assistant-classic' ) );
 					?>
-					<tr>
-						<th scope="row"><label for="lunara-classic-gemini-model"><?php esc_html_e( 'Gemini model', 'lunara-ai-assistant-classic' ); ?></label></th>
-						<td><input id="lunara-classic-gemini-model" type="text" name="<?php echo esc_attr( self::OPTION_KEY ); ?>[gemini_model]" value="<?php echo esc_attr( $settings['gemini_model'] ); ?>" class="regular-text" /></td>
-					</tr>
 					<tr>
 						<th scope="row"><label for="lunara-classic-post-types"><?php esc_html_e( 'Post types', 'lunara-ai-assistant-classic' ); ?></label></th>
 						<td>
@@ -655,11 +697,6 @@ final class Lunara_AI_Assistant_Classic {
 			return new WP_Error( 'lunara_missing_key', sprintf( /* translators: %s: provider name */ __( '%s API key is missing. Add it under Settings > LUNARA FILM AI Classic.', 'lunara-ai-assistant-classic' ), self::provider_label( $provider ) ), array( 'status' => 400 ) );
 		}
 
-		$model = self::get_provider_model( $provider );
-		if ( ! $model ) {
-			return new WP_Error( 'lunara_missing_provider_model', sprintf( /* translators: %s: provider name */ __( '%s model is missing. Set it under Settings > LUNARA FILM AI Classic.', 'lunara-ai-assistant-classic' ), self::provider_label( $provider ) ), array( 'status' => 400 ) );
-		}
-
 		$mode           = sanitize_key( $request->get_param( 'mode' ) );
 		$post_type      = sanitize_key( $request->get_param( 'postType' ) );
 		$film_title     = sanitize_text_field( (string) $request->get_param( 'filmTitle' ) );
@@ -669,13 +706,13 @@ final class Lunara_AI_Assistant_Classic {
 		$reference_text = wp_strip_all_tags( (string) $request->get_param( 'referenceText' ) );
 		$notes          = wp_strip_all_tags( (string) $request->get_param( 'notes' ) );
 		$user_prompt    = self::build_user_prompt( $mode, $post_type, $film_title, $film_year, $post_title, $post_content, $reference_text, $notes );
-		$result         = self::request_provider_text( $provider, $model, $api_key, self::get_settings()['system_prompt'], $user_prompt );
+		$result         = self::request_provider_text( $provider, $api_key, self::get_settings()['system_prompt'], $user_prompt );
 
 		if ( is_wp_error( $result ) ) {
 			return $result;
 		}
 
-		return rest_ensure_response( array( 'text' => $result ) );
+		return rest_ensure_response( $result );
 	}
 
 	/**
@@ -699,25 +736,20 @@ final class Lunara_AI_Assistant_Classic {
 
 		$provider = self::provider_for_intent( $intent );
 		$api_key  = self::get_provider_api_key( $provider );
-		$model    = self::get_provider_model( $provider );
 
 		if ( ! $api_key ) {
 			return new WP_Error( 'lunara_missing_provider_key', sprintf( __( '%s API key is missing.', 'lunara-ai-assistant-classic' ), ucfirst( $provider ) ), array( 'status' => 400 ) );
 		}
 
-		if ( ! $model ) {
-			return new WP_Error( 'lunara_missing_provider_model', sprintf( __( '%s model is missing.', 'lunara-ai-assistant-classic' ), ucfirst( $provider ) ), array( 'status' => 400 ) );
-		}
-
 		$note    = wp_strip_all_tags( (string) $request->get_param( 'note' ) );
 		$prompts = self::build_suggestion_prompts( $intent, $post, $note );
-		$text    = self::request_provider_text( $provider, $model, $api_key, $prompts['system'], $prompts['user'] );
+		$result  = self::request_provider_text( $provider, $api_key, $prompts['system'], $prompts['user'], true );
 
-		if ( is_wp_error( $text ) ) {
-			return $text;
+		if ( is_wp_error( $result ) ) {
+			return $result;
 		}
 
-		$snapshot = self::build_suggestion_snapshot( $post_id, $provider, $intent, $text );
+		$snapshot = self::build_suggestion_snapshot( $post_id, $provider, $result['model'], $intent, $result['text'] );
 		self::save_suggestion_snapshot( $post_id, $snapshot );
 
 		return rest_ensure_response( $snapshot );
@@ -935,195 +967,154 @@ final class Lunara_AI_Assistant_Classic {
 	/**
 	 * Request text from the selected provider.
 	 *
-	 * @param string $provider Provider key.
-	 * @param string $model Model.
-	 * @param string $api_key API key.
-	 * @param string $system_prompt System prompt.
-	 * @param string $user_prompt User prompt.
-	 * @return string|WP_Error
-	 */
-	private static function request_provider_text( $provider, $model, $api_key, $system_prompt, $user_prompt ) {
-		if ( 'anthropic' === $provider ) {
-			return self::request_anthropic_text( $model, $api_key, $system_prompt, $user_prompt );
-		}
-
-		if ( 'gemini' === $provider ) {
-			return self::request_gemini_text( $model, $api_key, $system_prompt, $user_prompt );
-		}
-
-		return self::request_openai_text( $model, $api_key, $system_prompt, $user_prompt );
-	}
-
-	/**
-	 * Request OpenAI Responses API text.
+	 * A saved model that the provider no longer offers does not stop the work.
+	 * The request goes out once more with the default model, and the notice
+	 * tells the editor which model wrote the reply.
 	 *
-	 * @param string $model Model.
+	 * @param string $provider Provider key.
 	 * @param string $api_key API key.
 	 * @param string $system_prompt System prompt.
 	 * @param string $user_prompt User prompt.
-	 * @return string|WP_Error
+	 * @param bool   $wants_json Whether the caller reads the reply as JSON.
+	 * @return array|WP_Error Array with the text, the model that wrote it, and a notice ('' for none).
 	 */
-	private static function request_openai_text( $model, $api_key, $system_prompt, $user_prompt ) {
-		$body = array(
-			'model' => $model,
-			'input' => array(
-				array(
-					'role'    => 'system',
-					'content' => array(
-						array(
-							'type' => 'input_text',
-							'text' => $system_prompt,
-						),
-					),
-				),
-				array(
-					'role'    => 'user',
-					'content' => array(
-						array(
-							'type' => 'input_text',
-							'text' => $user_prompt,
-						),
-					),
-				),
-			),
-		);
+	private static function request_provider_text( $provider, $api_key, $system_prompt, $user_prompt, $wants_json = false ) {
+		$model   = self::get_provider_model( $provider );
+		$default = self::default_settings()[ self::MODEL_FIELDS[ $provider ] ];
+		$notice  = '';
+		$text    = self::request_model_text( $provider, $model, $api_key, $system_prompt, $user_prompt, $wants_json );
 
-		$response = wp_remote_post(
-			'https://api.openai.com/v1/responses',
-			array(
-				'timeout' => 60,
-				'headers' => array(
-					'Authorization' => 'Bearer ' . $api_key,
-					'Content-Type'  => 'application/json',
-				),
-				'body'    => wp_json_encode( $body ),
-			)
-		);
+		if ( $default !== $model && self::model_is_not_offered( $text ) ) {
+			$second = self::request_model_text( $provider, $default, $api_key, $system_prompt, $user_prompt, $wants_json );
 
-		if ( is_wp_error( $response ) ) {
-			return new WP_Error( 'lunara_openai_request_failed', $response->get_error_message(), array( 'status' => 500 ) );
+			// When both fail, the first error is the useful one: it names the saved model.
+			if ( ! is_wp_error( $second ) ) {
+				$notice = sprintf(
+					/* translators: 1: provider name, 2: saved model, 3: default model */
+					__( '%1$s does not offer the saved model %2$s, so %3$s wrote this reply. Change the model under Settings > LUNARA FILM AI Classic.', 'lunara-ai-assistant-classic' ),
+					self::provider_label( $provider ),
+					$model,
+					$default
+				);
+				$text   = $second;
+				$model  = $default;
+			}
 		}
 
-		$status = wp_remote_retrieve_response_code( $response );
-		$json   = json_decode( wp_remote_retrieve_body( $response ), true );
-
-		if ( 200 > $status || 300 <= $status ) {
-			$message = isset( $json['error']['message'] ) ? $json['error']['message'] : __( 'OpenAI request failed.', 'lunara-ai-assistant-classic' );
-			return new WP_Error( 'lunara_openai_error', sanitize_text_field( $message ), array( 'status' => $status ) );
+		if ( is_wp_error( $text ) ) {
+			return $text;
 		}
 
-		return self::extract_response_text( is_array( $json ) ? $json : array() );
+		return array(
+			'text'   => $text,
+			'model'  => $model,
+			'notice' => $notice,
+		);
 	}
 
 	/**
-	 * Request Anthropic Messages API text.
+	 * Request text from one model.
 	 *
 	 * A reply that stopped early is an error, never a result. The caller
 	 * would otherwise show or store half an answer as if it were whole. A
 	 * complete reply with no text in it is an error for the same reason.
 	 *
+	 * @param string $provider Provider key.
 	 * @param string $model Model.
 	 * @param string $api_key API key.
 	 * @param string $system_prompt System prompt.
 	 * @param string $user_prompt User prompt.
+	 * @param bool   $wants_json Whether the caller reads the reply as JSON.
 	 * @return string|WP_Error
 	 */
-	private static function request_anthropic_text( $model, $api_key, $system_prompt, $user_prompt ) {
-		$reply = self::post_anthropic_message( $model, $api_key, $system_prompt, $user_prompt, self::ANTHROPIC_MAX_TOKENS );
-
-		// An older saved model can allow fewer output tokens than the ceiling
-		// above. Ask once more with the ceiling this plugin always sent before.
-		if ( ! is_wp_error( $reply ) && self::anthropic_refused_max_tokens( $reply ) ) {
-			$reply = self::post_anthropic_message( $model, $api_key, $system_prompt, $user_prompt, self::ANTHROPIC_FALLBACK_MAX_TOKENS );
+	private static function request_model_text( $provider, $model, $api_key, $system_prompt, $user_prompt, $wants_json ) {
+		if ( 'anthropic' === $provider ) {
+			$text = self::request_anthropic_text( $model, $api_key, $system_prompt, $user_prompt );
+		} elseif ( 'gemini' === $provider ) {
+			$text = self::request_gemini_text( $model, $api_key, $system_prompt, $user_prompt, $wants_json );
+		} else {
+			$text = self::request_openai_text( $model, $api_key, $system_prompt, $user_prompt );
 		}
 
-		if ( is_wp_error( $reply ) ) {
-			return $reply;
-		}
-
-		$status = $reply['status'];
-		$json   = $reply['json'];
-
-		if ( 200 > $status || 300 <= $status ) {
-			$message = isset( $json['error']['message'] ) && is_string( $json['error']['message'] ) ? $json['error']['message'] : __( 'Anthropic request failed.', 'lunara-ai-assistant-classic' );
-			return new WP_Error( 'lunara_anthropic_error', sanitize_text_field( $message ), array( 'status' => $status ) );
-		}
-
-		$stopped_early = self::anthropic_stop_error( $json );
-		if ( is_wp_error( $stopped_early ) ) {
-			return $stopped_early;
-		}
-
-		$text = self::extract_anthropic_text( $json );
-		if ( '' === $text ) {
-			return new WP_Error(
-				'lunara_anthropic_empty',
-				__( 'Anthropic sent a reply with no text in it, so there is nothing to use. Try again.', 'lunara-ai-assistant-classic' ),
-				array( 'status' => 500 )
-			);
-		}
-
-		return $text;
+		return '' === $text ? self::unusable_reply( $provider, 'empty' ) : $text;
 	}
 
 	/**
-	 * Send one Anthropic Messages API request.
+	 * Whether a provider answered that it does not offer the model.
 	 *
-	 * @param string $model Model.
-	 * @param string $api_key API key.
-	 * @param string $system_prompt System prompt.
-	 * @param string $user_prompt User prompt.
-	 * @param int    $max_tokens Output ceiling in tokens.
-	 * @return array|WP_Error Array with the HTTP status and the decoded body.
+	 * The endpoints are fixed, so HTTP 404 can only be about the model. OpenAI,
+	 * Anthropic and Google all document it for a model that was shut down.
+	 * OpenAI also names the case in its error code.
+	 *
+	 * @param string|WP_Error $result Result of request_model_text().
+	 * @return bool
 	 */
-	private static function post_anthropic_message( $model, $api_key, $system_prompt, $user_prompt, $max_tokens ) {
+	private static function model_is_not_offered( $result ) {
+		if ( ! is_wp_error( $result ) ) {
+			return false;
+		}
+
+		$data = $result->get_error_data();
+
+		return 404 === $data['status'] || ( isset( $data['provider_code'] ) && 'model_not_found' === $data['provider_code'] );
+	}
+
+	/**
+	 * Send one request to a provider.
+	 *
+	 * @param string $provider Provider key.
+	 * @param string $url Endpoint.
+	 * @param array  $headers Headers that carry the key.
+	 * @param array  $body Request body.
+	 * @return array|WP_Error The decoded reply, or an error with the HTTP status in its data.
+	 */
+	private static function post_to_provider( $provider, $url, $headers, $body ) {
 		$response = wp_remote_post(
-			'https://api.anthropic.com/v1/messages',
+			$url,
 			array(
-				'timeout' => self::ANTHROPIC_TIMEOUT,
-				'headers' => array(
-					'x-api-key'         => $api_key,
-					'anthropic-version' => '2023-06-01',
-					'Content-Type'      => 'application/json',
-				),
-				'body'    => wp_json_encode(
-					array(
-						'model'      => $model,
-						'max_tokens' => (int) $max_tokens,
-						'system'     => $system_prompt,
-						'messages'   => array(
-							array(
-								'role'    => 'user',
-								'content' => $user_prompt,
-							),
-						),
-					)
-				),
+				'timeout' => self::REPLY_TIMEOUT,
+				'headers' => array_merge( array( 'Content-Type' => 'application/json' ), $headers ),
+				'body'    => wp_json_encode( $body ),
 			)
 		);
 
 		if ( is_wp_error( $response ) ) {
 			if ( self::transport_timed_out( $response ) ) {
 				return new WP_Error(
-					'lunara_anthropic_timeout',
+					"lunara_{$provider}_timeout",
 					sprintf(
-						/* translators: %d: number of seconds */
-						__( 'Anthropic did not finish the reply within %d seconds, so there is no reply to use. Ask for less in one request, or try again in a minute.', 'lunara-ai-assistant-classic' ),
-						self::ANTHROPIC_TIMEOUT
+						/* translators: 1: provider name, 2: number of seconds */
+						__( '%1$s did not finish the reply within %2$d seconds, so there is no reply to use. Ask for less in one request, or try again in a minute.', 'lunara-ai-assistant-classic' ),
+						self::provider_label( $provider ),
+						self::REPLY_TIMEOUT
 					),
 					array( 'status' => 500 )
 				);
 			}
 
-			return new WP_Error( 'lunara_anthropic_request_failed', $response->get_error_message(), array( 'status' => 500 ) );
+			return new WP_Error( "lunara_{$provider}_request_failed", $response->get_error_message(), array( 'status' => 500 ) );
 		}
 
-		$json = json_decode( wp_remote_retrieve_body( $response ), true );
+		$status = (int) wp_remote_retrieve_response_code( $response );
+		$json   = json_decode( wp_remote_retrieve_body( $response ), true );
 
-		return array(
-			'status' => (int) wp_remote_retrieve_response_code( $response ),
-			'json'   => is_array( $json ) ? $json : array(),
-		);
+		if ( 200 > $status || 300 <= $status ) {
+			$message = self::read_reply( $json, array( 'error', 'message' ) );
+			if ( '' === $message ) {
+				/* translators: %s: provider name */
+				$message = sprintf( __( '%s request failed.', 'lunara-ai-assistant-classic' ), self::provider_label( $provider ) );
+			}
+			return new WP_Error(
+				"lunara_{$provider}_error",
+				sanitize_text_field( $message ),
+				array(
+					'status'        => $status,
+					'provider_code' => sanitize_key( self::read_reply( $json, array( 'error', 'code' ) ) ),
+				)
+			);
+		}
+
+		return is_array( $json ) ? $json : array();
 	}
 
 	/**
@@ -1143,56 +1134,197 @@ final class Lunara_AI_Assistant_Classic {
 	}
 
 	/**
-	 * Whether Anthropic refused the request because of the output ceiling.
+	 * Read one value out of a decoded reply.
 	 *
-	 * @param array $reply Status and decoded body from post_anthropic_message().
-	 * @return bool
+	 * @param mixed        $json Decoded JSON.
+	 * @param array        $path Keys, from the outside in.
+	 * @param string|array $default Returned when the reply holds no value of this type there.
+	 * @return string|array
 	 */
-	private static function anthropic_refused_max_tokens( $reply ) {
-		if ( 400 !== $reply['status'] ) {
-			return false;
+	private static function read_reply( $json, $path, $default = '' ) {
+		foreach ( $path as $key ) {
+			if ( ! is_array( $json ) || ! isset( $json[ $key ] ) ) {
+				return $default;
+			}
+			$json = $json[ $key ];
 		}
 
-		$message = isset( $reply['json']['error']['message'] ) && is_string( $reply['json']['error']['message'] ) ? $reply['json']['error']['message'] : '';
-
-		return false !== strpos( $message, 'max_tokens' );
+		return gettype( $json ) === gettype( $default ) ? $json : $default;
 	}
 
 	/**
-	 * Turn an early stop into an error.
+	 * The error for a reply that must not be used.
 	 *
-	 * Anthropic answers HTTP 200 for these. Only stop_reason says the reply is
-	 * incomplete or declined.
+	 * The providers answer HTTP 200 for these. Only a field in the reply says
+	 * that it is incomplete, declined or empty.
 	 *
-	 * @param array $json Decoded JSON.
-	 * @return WP_Error|null Null when the reply is complete.
+	 * @param string $provider Provider key.
+	 * @param string $kind truncated, refusal, stopped or empty.
+	 * @param string $reason The provider's own word for the reason.
+	 * @return WP_Error
 	 */
-	private static function anthropic_stop_error( $json ) {
-		$stop_reason = isset( $json['stop_reason'] ) && is_string( $json['stop_reason'] ) ? $json['stop_reason'] : '';
+	private static function unusable_reply( $provider, $kind, $reason = '' ) {
+		$reason   = sanitize_text_field( $reason );
+		$messages = array(
+			/* translators: %s: provider name */
+			'truncated' => __( '%s ran out of room before the reply was complete. The partial reply was discarded. Ask for less in one request, or shorten the draft, then try again.', 'lunara-ai-assistant-classic' ),
+			/* translators: %s: provider name */
+			'refusal'   => __( '%s declined this request, so there is no reply to use. Change the request, or choose another provider under Settings > LUNARA FILM AI Classic.', 'lunara-ai-assistant-classic' ),
+			/* translators: 1: provider name, 2: reason that the provider gave */
+			'stopped'   => __( '%1$s stopped before the reply was complete (%2$s). The partial reply was discarded. Try again, or change the request.', 'lunara-ai-assistant-classic' ),
+			/* translators: %s: provider name */
+			'empty'     => __( '%s sent a reply with no text in it, so there is nothing to use. Try again.', 'lunara-ai-assistant-classic' ),
+		);
 
-		if ( 'max_tokens' === $stop_reason || 'model_context_window_exceeded' === $stop_reason ) {
-			return new WP_Error(
-				'lunara_anthropic_truncated',
-				__( 'Anthropic ran out of room before the reply was complete. The partial reply was discarded. Ask for less in one request, or shorten the draft, then try again.', 'lunara-ai-assistant-classic' ),
-				array(
-					'status'      => 500,
-					'stop_reason' => $stop_reason,
-				)
-			);
+		return new WP_Error(
+			"lunara_{$provider}_{$kind}",
+			sprintf( $messages[ $kind ], self::provider_label( $provider ), $reason ),
+			array(
+				'status'      => 'refusal' === $kind ? 422 : 500,
+				'stop_reason' => $reason,
+			)
+		);
+	}
+
+	/**
+	 * Request OpenAI Responses API text.
+	 *
+	 * @param string $model Model.
+	 * @param string $api_key API key.
+	 * @param string $system_prompt System prompt.
+	 * @param string $user_prompt User prompt.
+	 * @return string|WP_Error
+	 */
+	private static function request_openai_text( $model, $api_key, $system_prompt, $user_prompt ) {
+		$json = self::post_to_provider(
+			'openai',
+			'https://api.openai.com/v1/responses',
+			array( 'Authorization' => 'Bearer ' . $api_key ),
+			array(
+				'model' => $model,
+				'input' => array(
+					array(
+						'role'    => 'system',
+						'content' => array(
+							array(
+								'type' => 'input_text',
+								'text' => $system_prompt,
+							),
+						),
+					),
+					array(
+						'role'    => 'user',
+						'content' => array(
+							array(
+								'type' => 'input_text',
+								'text' => $user_prompt,
+							),
+						),
+					),
+				),
+			)
+		);
+
+		if ( is_wp_error( $json ) ) {
+			return $json;
 		}
 
-		if ( 'refusal' === $stop_reason ) {
-			return new WP_Error(
-				'lunara_anthropic_refusal',
-				__( 'Anthropic declined this request, so there is no reply to use. Change the request, or choose another provider under Settings > LUNARA FILM AI Classic.', 'lunara-ai-assistant-classic' ),
-				array(
-					'status'      => 422,
-					'stop_reason' => $stop_reason,
-				)
-			);
+		$status = self::read_reply( $json, array( 'status' ) );
+		$reason = self::read_reply( $json, array( 'incomplete_details', 'reason' ) );
+
+		if ( 'max_output_tokens' === $reason ) {
+			return self::unusable_reply( 'openai', 'truncated', $reason );
 		}
 
-		return null;
+		if ( 'content_filter' === $reason ) {
+			return self::unusable_reply( 'openai', 'refusal', $reason );
+		}
+
+		if ( ! in_array( $status, array( '', 'completed' ), true ) ) {
+			$reason = $reason ? $reason : self::read_reply( $json, array( 'error', 'message' ) );
+			return self::unusable_reply( 'openai', 'stopped', $reason ? $reason : $status );
+		}
+
+		return self::extract_response_text( $json );
+	}
+
+	/**
+	 * Request Anthropic Messages API text.
+	 *
+	 * @param string $model Model.
+	 * @param string $api_key API key.
+	 * @param string $system_prompt System prompt.
+	 * @param string $user_prompt User prompt.
+	 * @return string|WP_Error
+	 */
+	private static function request_anthropic_text( $model, $api_key, $system_prompt, $user_prompt ) {
+		$json = self::post_anthropic_message( $model, $api_key, $system_prompt, $user_prompt, self::ANTHROPIC_MAX_TOKENS );
+
+		// An older saved model can allow fewer output tokens than the ceiling
+		// above. Ask once more with the ceiling this plugin always sent before.
+		if ( self::anthropic_refused_max_tokens( $json ) ) {
+			$json = self::post_anthropic_message( $model, $api_key, $system_prompt, $user_prompt, self::ANTHROPIC_FALLBACK_MAX_TOKENS );
+		}
+
+		if ( is_wp_error( $json ) ) {
+			return $json;
+		}
+
+		$reason = self::read_reply( $json, array( 'stop_reason' ) );
+
+		if ( 'max_tokens' === $reason || 'model_context_window_exceeded' === $reason ) {
+			return self::unusable_reply( 'anthropic', 'truncated', $reason );
+		}
+
+		if ( 'refusal' === $reason ) {
+			return self::unusable_reply( 'anthropic', 'refusal', $reason );
+		}
+
+		return self::extract_anthropic_text( $json );
+	}
+
+	/**
+	 * Send one Anthropic Messages API request.
+	 *
+	 * @param string $model Model.
+	 * @param string $api_key API key.
+	 * @param string $system_prompt System prompt.
+	 * @param string $user_prompt User prompt.
+	 * @param int    $max_tokens Output ceiling in tokens.
+	 * @return array|WP_Error The decoded reply, or an error.
+	 */
+	private static function post_anthropic_message( $model, $api_key, $system_prompt, $user_prompt, $max_tokens ) {
+		return self::post_to_provider(
+			'anthropic',
+			'https://api.anthropic.com/v1/messages',
+			array(
+				'x-api-key'         => $api_key,
+				'anthropic-version' => '2023-06-01',
+			),
+			array(
+				'model'      => $model,
+				'max_tokens' => (int) $max_tokens,
+				'system'     => $system_prompt,
+				'messages'   => array(
+					array(
+						'role'    => 'user',
+						'content' => $user_prompt,
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * Whether Anthropic refused the request because of the output ceiling.
+	 *
+	 * @param array|WP_Error $reply Reply from post_anthropic_message().
+	 * @return bool
+	 */
+	private static function anthropic_refused_max_tokens( $reply ) {
+		return is_wp_error( $reply )
+			&& 400 === $reply->get_error_data()['status']
+			&& false !== strpos( $reply->get_error_message(), 'max_tokens' );
 	}
 
 	/**
@@ -1202,55 +1334,59 @@ final class Lunara_AI_Assistant_Classic {
 	 * @param string $api_key API key.
 	 * @param string $system_prompt System prompt.
 	 * @param string $user_prompt User prompt.
+	 * @param bool   $wants_json Whether the caller reads the reply as JSON.
 	 * @return string|WP_Error
 	 */
-	private static function request_gemini_text( $model, $api_key, $system_prompt, $user_prompt ) {
-		$model = preg_replace( '#^models/#', '', trim( $model ) );
-		$url   = 'https://generativelanguage.googleapis.com/v1beta/models/' . rawurlencode( $model ) . ':generateContent';
-
-		$response = wp_remote_post(
-			$url,
-			array(
-				'timeout' => 60,
-				'headers' => array(
-					'Content-Type' => 'application/json',
-					'x-goog-api-key' => $api_key,
+	private static function request_gemini_text( $model, $api_key, $system_prompt, $user_prompt, $wants_json ) {
+		$model = preg_replace( '#^models/#', '', $model );
+		$body  = array(
+			'system_instruction' => array(
+				'parts' => array(
+					array( 'text' => $system_prompt ),
 				),
-				'body'    => wp_json_encode(
-					array(
-						'system_instruction' => array(
-							'parts' => array(
-								array( 'text' => $system_prompt ),
-							),
-						),
-						'contents'           => array(
-							array(
-								'parts' => array(
-									array( 'text' => $user_prompt ),
-								),
-							),
-						),
-						'generationConfig'   => array(
-							'responseMimeType' => 'application/json',
-						),
-					)
+			),
+			'contents'           => array(
+				array(
+					'parts' => array(
+						array( 'text' => $user_prompt ),
+					),
 				),
-			)
+			),
 		);
 
-		if ( is_wp_error( $response ) ) {
-			return new WP_Error( 'lunara_gemini_request_failed', $response->get_error_message(), array( 'status' => 500 ) );
+		// This makes the whole reply JSON. The editor box needs plain text, so
+		// only a caller that reads JSON asks for it.
+		if ( $wants_json ) {
+			$body['generationConfig'] = array( 'responseMimeType' => 'application/json' );
 		}
 
-		$status = wp_remote_retrieve_response_code( $response );
-		$json   = json_decode( wp_remote_retrieve_body( $response ), true );
+		$json = self::post_to_provider(
+			'gemini',
+			'https://generativelanguage.googleapis.com/v1beta/models/' . rawurlencode( $model ) . ':generateContent',
+			array( 'x-goog-api-key' => $api_key ),
+			$body
+		);
 
-		if ( 200 > $status || 300 <= $status ) {
-			$message = isset( $json['error']['message'] ) ? $json['error']['message'] : __( 'Gemini request failed.', 'lunara-ai-assistant-classic' );
-			return new WP_Error( 'lunara_gemini_error', sanitize_text_field( $message ), array( 'status' => $status ) );
+		if ( is_wp_error( $json ) ) {
+			return $json;
 		}
 
-		return self::extract_gemini_text( is_array( $json ) ? $json : array() );
+		$blocked = self::read_reply( $json, array( 'promptFeedback', 'blockReason' ) );
+		if ( '' !== $blocked ) {
+			return self::unusable_reply( 'gemini', 'refusal', $blocked );
+		}
+
+		$reason = self::read_reply( $json, array( 'candidates', 0, 'finishReason' ) );
+
+		if ( 'MAX_TOKENS' === $reason || 'CONTINUATION' === $reason ) {
+			return self::unusable_reply( 'gemini', 'truncated', $reason );
+		}
+
+		if ( ! in_array( $reason, array( '', 'STOP' ), true ) ) {
+			return self::unusable_reply( 'gemini', 'stopped', $reason );
+		}
+
+		return self::extract_gemini_text( $json );
 	}
 
 	/**
@@ -1258,11 +1394,12 @@ final class Lunara_AI_Assistant_Classic {
 	 *
 	 * @param int    $post_id Post ID.
 	 * @param string $provider Provider.
+	 * @param string $model Model that wrote the text.
 	 * @param string $intent Intent.
 	 * @param string $raw_text Provider text.
 	 * @return array
 	 */
-	private static function build_suggestion_snapshot( $post_id, $provider, $intent, $raw_text ) {
+	private static function build_suggestion_snapshot( $post_id, $provider, $model, $intent, $raw_text ) {
 		$decoded = self::decode_json_from_text( $raw_text );
 		$fields  = isset( $decoded['fields'] ) && is_array( $decoded['fields'] ) ? $decoded['fields'] : $decoded;
 		$summary = isset( $decoded['summary'] ) && is_string( $decoded['summary'] ) ? $decoded['summary'] : self::first_text_line( $raw_text );
@@ -1271,6 +1408,7 @@ final class Lunara_AI_Assistant_Classic {
 			'suggestionId'        => function_exists( 'wp_generate_uuid4' ) ? wp_generate_uuid4() : uniqid( 'lunara_', true ),
 			'postId'              => absint( $post_id ),
 			'provider'            => sanitize_key( $provider ),
+			'model'               => sanitize_text_field( $model ),
 			'intent'              => sanitize_key( $intent ),
 			'createdAt'           => gmdate( 'c' ),
 			'summary'             => sanitize_text_field( $summary ),
@@ -1473,35 +1611,36 @@ final class Lunara_AI_Assistant_Classic {
 	}
 
 	/**
-	 * Extract text from Responses API response.
+	 * Extract the answer from an OpenAI Responses API reply.
+	 *
+	 * The reply can also hold the model's reasoning and its progress notes
+	 * (phase "commentary"). Neither is part of the answer.
 	 *
 	 * @param array $json Decoded JSON.
-	 * @return string
+	 * @return string|WP_Error The answer, '' when the reply has no text, or an error when the model declined.
 	 */
 	private static function extract_response_text( $json ) {
-		if ( isset( $json['output_text'] ) && is_string( $json['output_text'] ) ) {
-			return trim( $json['output_text'] );
-		}
+		$text = '';
 
-		if ( ! empty( $json['output'] ) && is_array( $json['output'] ) ) {
-			$chunks = array();
-			foreach ( $json['output'] as $item ) {
-				if ( empty( $item['content'] ) || ! is_array( $item['content'] ) ) {
-					continue;
-				}
-				foreach ( $item['content'] as $content ) {
-					if ( isset( $content['text'] ) && is_string( $content['text'] ) ) {
-						$chunks[] = $content['text'];
-					}
-				}
+		foreach ( self::read_reply( $json, array( 'output' ), array() ) as $item ) {
+			if ( 'message' !== self::read_reply( $item, array( 'type' ) ) || 'commentary' === self::read_reply( $item, array( 'phase' ) ) ) {
+				continue;
 			}
 
-			if ( $chunks ) {
-				return trim( implode( "\n", $chunks ) );
+			foreach ( self::read_reply( $item, array( 'content' ), array() ) as $part ) {
+				$type = self::read_reply( $part, array( 'type' ) );
+
+				if ( 'refusal' === $type ) {
+					return self::unusable_reply( 'openai', 'refusal', $type );
+				}
+
+				if ( 'output_text' === $type ) {
+					$text .= self::read_reply( $part, array( 'text' ) );
+				}
 			}
 		}
 
-		return __( 'No text returned.', 'lunara-ai-assistant-classic' );
+		return trim( $text );
 	}
 
 	/**
@@ -1525,29 +1664,22 @@ final class Lunara_AI_Assistant_Classic {
 	}
 
 	/**
-	 * Extract text from Gemini response.
+	 * Extract the answer from a Gemini reply.
 	 *
 	 * @param array $json Decoded JSON.
-	 * @return string
+	 * @return string The answer, or '' when the reply has no text.
 	 */
 	private static function extract_gemini_text( $json ) {
-		$chunks = array();
+		$text = '';
 
-		if ( ! empty( $json['candidates'] ) && is_array( $json['candidates'] ) ) {
-			foreach ( $json['candidates'] as $candidate ) {
-				if ( empty( $candidate['content']['parts'] ) || ! is_array( $candidate['content']['parts'] ) ) {
-					continue;
-				}
-
-				foreach ( $candidate['content']['parts'] as $part ) {
-					if ( isset( $part['text'] ) && is_string( $part['text'] ) ) {
-						$chunks[] = $part['text'];
-					}
-				}
+		foreach ( self::read_reply( $json, array( 'candidates', 0, 'content', 'parts' ), array() ) as $part ) {
+			// A thought part is the model's reasoning, not its answer.
+			if ( empty( $part['thought'] ) ) {
+				$text .= self::read_reply( $part, array( 'text' ) );
 			}
 		}
 
-		return $chunks ? trim( implode( "\n", $chunks ) ) : __( 'No text returned.', 'lunara-ai-assistant-classic' );
+		return trim( $text );
 	}
 }
 
