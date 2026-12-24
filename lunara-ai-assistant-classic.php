@@ -522,38 +522,60 @@ final class Lunara_AI_Assistant_Classic {
 	public static function render_meta_box( $post ) {
 		?>
 		<div id="lunara-ai-classic-root" class="lunara-ai-classic-root" data-post-type="<?php echo esc_attr( $post->post_type ); ?>">
+			<div class="lunara-ai-classic-band">
+				<span class="lunara-ai-classic-band-brand"><?php esc_html_e( 'LUNARA FILM', 'lunara-ai-assistant-classic' ); ?></span>
+				<span class="lunara-ai-classic-band-desk"><?php esc_html_e( 'Editor Desk', 'lunara-ai-assistant-classic' ); ?></span>
+			</div>
 			<p class="description"><?php esc_html_e( 'Generate LUNARA FILM titles, deks, H2s, pull quotes, and packaging notes from this draft.', 'lunara-ai-assistant-classic' ); ?></p>
 
-			<label for="lunara-ai-classic-mode"><?php esc_html_e( 'Mode', 'lunara-ai-assistant-classic' ); ?></label>
-			<select id="lunara-ai-classic-mode" class="widefat">
-				<option value="package"><?php esc_html_e( 'Full Editorial Package', 'lunara-ai-assistant-classic' ); ?></option>
-				<option value="titles"><?php esc_html_e( 'Titles', 'lunara-ai-assistant-classic' ); ?></option>
-				<option value="dek"><?php esc_html_e( 'Deks', 'lunara-ai-assistant-classic' ); ?></option>
-				<option value="h2"><?php esc_html_e( 'Subheaders / H2s', 'lunara-ai-assistant-classic' ); ?></option>
-				<option value="quotes"><?php esc_html_e( 'Pull Quotes', 'lunara-ai-assistant-classic' ); ?></option>
-				<option value="rewrite"><?php esc_html_e( 'Rewrite Referenced Text', 'lunara-ai-assistant-classic' ); ?></option>
-				<option value="journal"><?php esc_html_e( 'Journal Packaging', 'lunara-ai-assistant-classic' ); ?></option>
-				<option value="audit"><?php esc_html_e( 'Audit Current Packaging', 'lunara-ai-assistant-classic' ); ?></option>
-			</select>
+			<div class="lunara-ai-classic-fields">
+				<div class="lunara-ai-classic-field lunara-ai-classic-field-mode">
+					<label for="lunara-ai-classic-mode"><?php esc_html_e( 'Mode', 'lunara-ai-assistant-classic' ); ?></label>
+					<select id="lunara-ai-classic-mode" class="widefat">
+						<option value="package"><?php esc_html_e( 'Full Editorial Package', 'lunara-ai-assistant-classic' ); ?></option>
+						<option value="titles"><?php esc_html_e( 'Titles', 'lunara-ai-assistant-classic' ); ?></option>
+						<option value="dek"><?php esc_html_e( 'Deks', 'lunara-ai-assistant-classic' ); ?></option>
+						<option value="h2"><?php esc_html_e( 'Subheaders / H2s', 'lunara-ai-assistant-classic' ); ?></option>
+						<option value="quotes"><?php esc_html_e( 'Pull Quotes', 'lunara-ai-assistant-classic' ); ?></option>
+						<option value="rewrite"><?php esc_html_e( 'Rewrite Referenced Text', 'lunara-ai-assistant-classic' ); ?></option>
+						<option value="journal"><?php esc_html_e( 'Journal Packaging', 'lunara-ai-assistant-classic' ); ?></option>
+						<option value="audit"><?php esc_html_e( 'Audit Current Packaging', 'lunara-ai-assistant-classic' ); ?></option>
+					</select>
+				</div>
 
-			<label for="lunara-ai-classic-film-title"><?php esc_html_e( 'Film title', 'lunara-ai-assistant-classic' ); ?></label>
-			<input id="lunara-ai-classic-film-title" type="text" class="widefat" placeholder="<?php esc_attr_e( 'Optional', 'lunara-ai-assistant-classic' ); ?>" />
+				<div class="lunara-ai-classic-field lunara-ai-classic-field-title">
+					<label for="lunara-ai-classic-film-title"><?php esc_html_e( 'Film title', 'lunara-ai-assistant-classic' ); ?></label>
+					<input id="lunara-ai-classic-film-title" type="text" class="widefat" placeholder="<?php esc_attr_e( 'Optional', 'lunara-ai-assistant-classic' ); ?>" />
+				</div>
 
-			<label for="lunara-ai-classic-film-year"><?php esc_html_e( 'Year', 'lunara-ai-assistant-classic' ); ?></label>
-			<input id="lunara-ai-classic-film-year" type="text" class="widefat" placeholder="<?php esc_attr_e( 'Optional', 'lunara-ai-assistant-classic' ); ?>" />
+				<div class="lunara-ai-classic-field lunara-ai-classic-field-year">
+					<label for="lunara-ai-classic-film-year"><?php esc_html_e( 'Year', 'lunara-ai-assistant-classic' ); ?></label>
+					<input id="lunara-ai-classic-film-year" type="text" class="widefat" placeholder="<?php esc_attr_e( 'Optional', 'lunara-ai-assistant-classic' ); ?>" />
+				</div>
 
-			<label for="lunara-ai-classic-notes"><?php esc_html_e( 'Specific ask / notes', 'lunara-ai-assistant-classic' ); ?></label>
-			<textarea id="lunara-ai-classic-notes" rows="5" class="widefat" placeholder="<?php esc_attr_e( 'Example: colder H2s, less poetic; pull quotes should sell the performance angle.', 'lunara-ai-assistant-classic' ); ?>"></textarea>
+				<div class="lunara-ai-classic-field lunara-ai-classic-field-notes">
+					<label for="lunara-ai-classic-notes"><?php esc_html_e( 'Specific ask / notes', 'lunara-ai-assistant-classic' ); ?></label>
+					<textarea id="lunara-ai-classic-notes" rows="4" class="widefat" placeholder="<?php esc_attr_e( 'Example: colder H2s, less poetic; pull quotes should sell the performance angle.', 'lunara-ai-assistant-classic' ); ?>"></textarea>
+				</div>
 
-			<label for="lunara-ai-classic-reference"><?php esc_html_e( 'Referenced text to rewrite', 'lunara-ai-assistant-classic' ); ?></label>
-			<textarea id="lunara-ai-classic-reference" rows="7" class="widefat" placeholder="<?php esc_attr_e( 'Paste the passage you want rewritten, or highlight text in the editor and use selected text.', 'lunara-ai-assistant-classic' ); ?>"></textarea>
-			<button type="button" class="button lunara-ai-classic-use-selection"><?php esc_html_e( 'Use Selected Text', 'lunara-ai-assistant-classic' ); ?></button>
+				<div class="lunara-ai-classic-field lunara-ai-classic-field-reference">
+					<label for="lunara-ai-classic-reference"><?php esc_html_e( 'Referenced text to rewrite', 'lunara-ai-assistant-classic' ); ?></label>
+					<textarea id="lunara-ai-classic-reference" rows="5" class="widefat" placeholder="<?php esc_attr_e( 'Paste the passage you want rewritten, or highlight text in the editor and use selected text.', 'lunara-ai-assistant-classic' ); ?>"></textarea>
+					<button type="button" class="button lunara-ai-classic-use-selection"><?php esc_html_e( 'Use Selected Text', 'lunara-ai-assistant-classic' ); ?></button>
+				</div>
+			</div>
 
-			<button type="button" class="button button-primary lunara-ai-classic-generate"><?php esc_html_e( 'Generate', 'lunara-ai-assistant-classic' ); ?></button>
-			<div class="lunara-ai-classic-status" role="status" aria-live="polite"></div>
+			<div class="lunara-ai-classic-run">
+				<button type="button" class="button button-primary lunara-ai-classic-generate"><?php esc_html_e( 'Generate', 'lunara-ai-assistant-classic' ); ?></button>
+				<div class="lunara-ai-classic-status" role="status" aria-live="polite"></div>
+			</div>
+
 			<div class="lunara-ai-classic-result-wrap" hidden>
-				<label for="lunara-ai-classic-line"><?php esc_html_e( 'Line to apply', 'lunara-ai-assistant-classic' ); ?></label>
-				<input id="lunara-ai-classic-line" type="text" class="widefat" placeholder="<?php esc_attr_e( 'Paste one generated line here, or leave blank for first line.', 'lunara-ai-assistant-classic' ); ?>" />
+				<div class="lunara-ai-classic-field lunara-ai-classic-field-line">
+					<label for="lunara-ai-classic-line"><?php esc_html_e( 'Line to apply', 'lunara-ai-assistant-classic' ); ?></label>
+					<input id="lunara-ai-classic-line" type="text" class="widefat" aria-describedby="lunara-ai-classic-line-hint" />
+					<p id="lunara-ai-classic-line-hint" class="lunara-ai-classic-hint"><?php esc_html_e( 'Paste one generated line here, or leave blank for first line.', 'lunara-ai-assistant-classic' ); ?></p>
+				</div>
 				<div class="lunara-ai-classic-actions">
 					<button type="button" class="button" data-lunara-apply="title"><?php esc_html_e( 'Use as Title', 'lunara-ai-assistant-classic' ); ?></button>
 					<button type="button" class="button" data-lunara-apply="excerpt"><?php esc_html_e( 'Set Dek/Excerpt', 'lunara-ai-assistant-classic' ); ?></button>
@@ -562,7 +584,7 @@ final class Lunara_AI_Assistant_Classic {
 					<button type="button" class="button" data-lunara-apply="replace"><?php esc_html_e( 'Replace Selection', 'lunara-ai-assistant-classic' ); ?></button>
 					<button type="button" class="button" data-lunara-apply="full"><?php esc_html_e( 'Insert Full Result', 'lunara-ai-assistant-classic' ); ?></button>
 				</div>
-				<pre class="lunara-ai-classic-result"></pre>
+				<pre class="lunara-ai-classic-result" tabindex="0" role="region" aria-label="<?php esc_attr_e( 'Generated result', 'lunara-ai-assistant-classic' ); ?>"></pre>
 			</div>
 		</div>
 		<?php
